@@ -41,7 +41,7 @@ export function FormsBuilderPage() {
         id="builder"
         title="Every kind of question, one canvas"
         lead="Drop any of 36 field types onto the canvas, from short text and rankings to signatures, booking slots and order totals. Logic, formulas and scoring live on the fields themselves."
-        link={{ label: "Geiger Forms", href: "/forms" }}
+        link={{ label: "Conditional logic examples", href: "/blog/conditional-logic-in-forms" }}
       >
         <Stage
           title="Add a field from the palette or drag it into place"
