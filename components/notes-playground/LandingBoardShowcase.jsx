@@ -2,7 +2,13 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import BoardPlaygroundCanvas from "@/components/notes-playground/internal/canvas/BoardPlaygroundCanvas";
 
-export default function LandingBoardShowcase({ backgroundImage, ctaHref, ctaLabel }) {
+export default function LandingBoardShowcase({
+  backgroundImage,
+  ctaHref,
+  ctaLabel,
+  title = "Notes turn ideas into Plans",
+  description = "Accelerate execution by turning your ideas into actionable plans. while you focus on making decisions.",
+}) {
   return (
     <section
       className="relative overflow-hidden rounded-2xl border border-[#212121] bg-background bg-cover bg-center bg-no-repeat px-4 py-4 sm:px-6 md:p-8 xl:p-10"
@@ -14,11 +20,9 @@ export default function LandingBoardShowcase({ backgroundImage, ctaHref, ctaLabe
         <div className="w-full lg:w-[30%] flex flex-col items-start justify-center space-y-6">
           <div className="space-y-4">
             <h3 className="text-2xl leading-snug font-semibold text-[#f5f5f5] sm:text-3xl">
-              Notes turn ideas into Plans
+              {title}
             </h3>
-            <p className="text-base text-[#bcbcbc] sm:text-lg">
-              Accelerate execution by turning your ideas into actionable plans. while you focus on making decisions.
-            </p>
+            <p className="text-base text-[#bcbcbc] sm:text-lg">{description}</p>
           </div>
 
           <Link

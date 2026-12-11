@@ -14,7 +14,7 @@ import { displayFont } from "@/components/suite-landing/display_font";
 import { StartPaths } from "@/components/suite-landing/start_paths";
 import { TeamCards } from "@/components/suite-landing/team_cards";
 import { ShippingLog } from "@/components/suite-landing/shipping_log";
-import { SpectrumHeader } from "@/components/why-geiger/why_geiger_kit";
+import { SectionIntro } from "@/components/suite-landing/section_intro";import { SpectrumHeader } from "@/components/why-geiger/why_geiger_kit";
 import { getRandomShowcaseBackgrounds } from "@/lib/showcase-backgrounds";
 // Statically generated and served from the CDN; the build fails if anything here starts reading request-time data.
 export const dynamic = "error";
@@ -91,8 +91,9 @@ export default function Home() {
           <div className="max-w-3xl">
             <h1 className="mb-4 text-2xl font-semibold text-foreground sm:text-3xl">Built to Manage. Designed to Create</h1>
             <p className="mb-6 text-sm text-muted-foreground sm:text-base">
-              Turn your ideas into something real with a single suite that combines solid management tools and
-              easy-to-use creative features.
+              Geiger is one workspace for the apps a team runs on. Sell tickets with Events, collect requests with
+              Forms, plan the work in Flow, think together on a canvas in Notes, and ask Grey what&apos;s in your files.
+              One sign-in, one team, one bill.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <SessionLink
@@ -112,6 +113,12 @@ export default function Home() {
           </div>
         </section>
 
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+          <SectionIntro
+            title="Flow plans the work, then ships it"
+            description="Issues, cycles and boards for the whole team, with triage for everything that comes in. The board below is a live sandbox, so click around."
+          />
+        </div>
         <Section />
 
         <div className="mx-auto my-10 w-full max-w-7xl space-y-8 px-4 sm:my-20 sm:space-y-20 sm:px-6">
@@ -119,6 +126,8 @@ export default function Home() {
             backgroundImage={notesShowcaseBg}
             ctaHref="/login"
             ctaLabel="Checkout Notes"
+            title="Notes is where ideas get worked out"
+            description="An infinite canvas for docs, sketches and tables, with live cursors so the whole team thinks on the same board. Drag something on this one."
           />
           <EventsPlaygroundShowcase
             backgroundImage={eventsShowcaseBg}
