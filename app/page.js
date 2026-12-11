@@ -14,7 +14,7 @@ import { displayFont } from "@/components/suite-landing/display_font";
 import { StartPaths } from "@/components/suite-landing/start_paths";
 import { TeamCards } from "@/components/suite-landing/team_cards";
 import { ShippingLog } from "@/components/suite-landing/shipping_log";
-import { SectionIntro } from "@/components/suite-landing/section_intro";import { SpectrumHeader } from "@/components/why-geiger/why_geiger_kit";
+import { SpectrumHeader } from "@/components/why-geiger/why_geiger_kit";
 import { getRandomShowcaseBackgrounds } from "@/lib/showcase-backgrounds";
 // Statically generated and served from the CDN; the build fails if anything here starts reading request-time data.
 export const dynamic = "error";
@@ -113,12 +113,6 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <SectionIntro
-            title="Flow plans the work, then ships it"
-            description="Issues, cycles and boards for the whole team, with triage for everything that comes in. The board below is a live sandbox, so click around."
-          />
-        </div>
         <Section />
 
         <div className="mx-auto my-10 w-full max-w-7xl space-y-8 px-4 sm:my-20 sm:space-y-20 sm:px-6">
