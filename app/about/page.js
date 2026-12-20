@@ -56,7 +56,7 @@ export default function AboutPage() {
       <main className="relative z-10 mx-auto w-full max-w-3xl flex-1 px-4 pb-24 pt-28 sm:px-6 sm:pt-36">
         <h1 className="text-4xl font-semibold leading-[1.03] tracking-[-0.045em] sm:text-6xl">About Geiger Studios</h1>
         <p className="mt-6 text-base leading-7 text-muted-foreground sm:text-lg">
-          Geiger Studios is a suite of connected apps for teams, with one account across events, forms, projects, notes and AI answers from your own files. It&apos;s in early access, so new features ship every week. Geiger Events takes no platform fee on ticket sales.
+          Geiger Studios is a suite of connected apps for teams, with one account across events, forms, projects, notes and AI answers from your own files. New features ship every week. Geiger Events takes no platform fee on ticket sales.
         </p>
 
         <section className="mt-14">

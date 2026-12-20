@@ -58,7 +58,10 @@ export default async function RootLayout({ children }) {
           disableTransitionOnChange
         >
           <BannerProvider initial={notice}>
-            <GlobalBanner />
+            {/* Site notices are temporary, so search engines never quote them as facts about the product. */}
+            <div data-nosnippet>
+              <GlobalBanner />
+            </div>
             {children}
           </BannerProvider>
           <PlanBanner />

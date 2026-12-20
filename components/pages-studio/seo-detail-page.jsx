@@ -7,6 +7,7 @@ import {
 } from "@/lib/public-content/queries";
 import { resolveProductApp } from "@/lib/pages-studio/products";
 import { resourcesForPost } from "@/lib/resources/related";
+import { getPriceFacts } from "@/lib/pricing/price-facts";
 
 const SIBLING_COUNT = 6;
 const CROSS_COUNT = 3;
@@ -39,11 +40,13 @@ export async function SeoDetailPage({ pageType, product, slug }) {
   if (!page) notFound();
 
   const crossType = CROSS_TYPE[pageType];
-  const [relatedPosts, siblings, crossPages] = await Promise.all([
+  const [relatedPosts, siblings, crossPages, priceFacts] = await Promise.all([
     // Posts tagged with this page's slug first, then any post about the product.
     getBlogPostsByTags([page.slug, productValue]),
     getPublishedSeoPagesByType(pageType, productValue),
     crossType ? getPublishedSeoPagesByType(crossType, productValue) : [],
+    // Only Events pages show what the product costs.
+    productValue === "geiger-events" ? getPriceFacts() : null,
   ]);
 
   return (
@@ -54,6 +57,7 @@ export async function SeoDetailPage({ pageType, product, slug }) {
       siblingPages={rotateFrom(siblings, page.slug, SIBLING_COUNT)}
       crossPages={rotateFrom(crossPages, page.slug, CROSS_COUNT)}
       crossType={crossType}
+      priceFacts={priceFacts}
       resources={resourcesForPost(page, 5).filter((resource) => !resource.href.endsWith(`/${page.slug}`)).slice(0, 4)}
     />
   );

@@ -110,7 +110,7 @@ export function PlansPanel({ draft, patch, canEdit }) {
         </PanelCard>
       ))}
 
-      <PanelCard title={draft.betaPlan.name || "Alpha tester"} description="The free plan. It always costs $0 and includes every app, so its price and apps can't be changed here.">
+      <PanelCard title={draft.betaPlan.name || "Free plan"} description="The free plan. It always costs $0 and includes every app, so its price and apps can't be changed here.">
         <div className="space-y-4">
           <TextField id="beta-name" label="Name" value={draft.betaPlan.name} disabled={disabled} onChange={(name) => updateBeta({ name })} />
           <TextField id="beta-description" label="Description" multiline value={draft.betaPlan.description} disabled={disabled} onChange={(description) => updateBeta({ description })} />
@@ -234,10 +234,10 @@ export function PagePanel({ draft, patch, canEdit }) {
 
   return (
     <div className="space-y-4">
-      <PanelCard title="Sections" description="Hiding the trial or Alpha tester offer also stops anyone starting one.">
+      <PanelCard title="Sections" description="Hiding the trial or free plan offer also stops anyone starting one.">
         <div className="grid gap-3 sm:grid-cols-2">
           <SwitchField label="Free trial offer" checked={page.showTrial} disabled={disabled} onChange={(showTrial) => updatePage({ showTrial })} />
-          <SwitchField label="Alpha tester strip" checked={page.showBeta} disabled={disabled} onChange={(showBeta) => updatePage({ showBeta })} />
+          <SwitchField label="Free plan strip" checked={page.showBeta} disabled={disabled} onChange={(showBeta) => updatePage({ showBeta })} />
           <SwitchField label="FAQ" checked={page.showFaq} disabled={disabled} onChange={(showFaq) => updatePage({ showFaq })} />
           <SwitchField label="Contact block" checked={page.showContact} disabled={disabled} onChange={(showContact) => updatePage({ showContact })} />
         </div>

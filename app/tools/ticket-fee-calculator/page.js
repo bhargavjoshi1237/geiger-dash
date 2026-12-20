@@ -1,7 +1,8 @@
 import { Calendar, ShieldCheck, Ticket } from "lucide-react";
 import { ResourcePage, Showcase, backdropFor } from "@/components/resources/resource-page";
 import { FeeComparisonTable } from "@/components/resources/fee-calculator";
-import { CALCULATOR_HUB_HREF, FEES_CHECKED, FEE_PLATFORMS, GEIGER, STRIPE_ONLY_NOTE, calculatorHref } from "@/lib/resources/ticket-fees";
+import { CALCULATOR_HUB_HREF, FEES_CHECKED, FEE_PLATFORMS, STRIPE_ONLY_NOTE, calculatorHref, geigerAt } from "@/lib/resources/ticket-fees";
+import { getPriceFacts } from "@/lib/pricing/price-facts";
 import { COMPARISONS, comparisonSlug, displayName } from "@/lib/resources/comparisons";
 
 const TITLE = "Ticket Fee Calculator: Eventbrite, Luma, Posh, DICE & More Compared";
@@ -17,7 +18,8 @@ export const metadata = {
   twitter: { card: "summary", title: TITLE, description: DESCRIPTION },
 };
 
-export default function TicketFeeCalculatorPage() {
+export default async function TicketFeeCalculatorPage() {
+  const GEIGER = geigerAt((await getPriceFacts()).fromMonthly);
   const faqs = [
     { question: "Which ticketing platform has the lowest fees?", answer: `It depends on ticket price and volume, because some platforms charge a percentage, some a fixed amount per ticket and some a monthly plan. Geiger Events takes no platform fee on tickets. ${STRIPE_ONLY_NOTE} Geiger plans start at $${GEIGER.monthly} a month.` },
     { question: "Should I pass ticket fees on to buyers?", answer: "Passing fees on keeps your full ticket price, but buyers see a higher total at checkout, which can lower conversion. Platforms such as Posh and DICE add their fee on top by default; Luma always takes it from your ticket price." },

@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, ChevronRight } from "lucide-react";
 import { Header } from "@/components/header";
 import Footer from "@geiger/ui/footer";
 import { resolveProductApp } from "@/lib/pages-studio/products";
+import { EventsPriceBlock } from "@/components/pages-studio/events-price-block";
 import {
   PAGE_TYPE_HUB,
   buildSeoPagePath,
@@ -83,6 +84,7 @@ export function SeoPageView({
   crossPages = [],
   crossType,
   resources = [],
+  priceFacts = null,
 }) {
   const hub = PAGE_TYPE_HUB[pageType] || PAGE_TYPE_HUB.solution;
   const productApp = resolveProductApp(page.product);
@@ -180,6 +182,8 @@ export function SeoPageView({
           className="mx-auto mt-12 max-w-3xl text-[1rem] leading-8 text-muted-foreground [&_a]:break-words [&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4 [&_blockquote]:my-8 [&_blockquote]:border-l-2 [&_blockquote]:border-foreground/30 [&_blockquote]:pl-6 [&_blockquote]:italic [&_code]:rounded [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.875em] [&_h2]:mt-12 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-foreground [&_h3]:mt-10 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-foreground [&_hr]:my-12 [&_hr]:border-border [&_img]:my-10 [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-border [&_li]:mt-2 [&_ol]:my-6 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mt-6 [&_pre]:my-8 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border [&_pre]:bg-muted [&_pre]:p-5 [&_strong]:font-semibold [&_strong]:text-foreground [&_ul]:my-6 [&_ul]:list-disc [&_ul]:pl-6"
           dangerouslySetInnerHTML={{ __html: formatPageContent(page.content) }}
         />
+
+        {priceFacts ? <EventsPriceBlock prices={priceFacts} slug={page.slug} /> : null}
 
         {relatedPosts.length ? (
           <section className="mt-20 border-t border-border/70 pt-10">

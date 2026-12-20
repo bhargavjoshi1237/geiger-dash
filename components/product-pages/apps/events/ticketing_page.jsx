@@ -30,15 +30,16 @@ import {
 import {
   CHECKED,
   EVENT_TYPES,
-  FACTS,
-  FAQ,
   FEATURES,
   FEE_EXAMPLE,
   FEE_NOTE,
-  PLANS,
-  PLANS_NOTE,
   SUMMARY,
+  factsFor,
+  faqFor,
+  plansFor,
+  plansNoteFor,
 } from "@/components/product-pages/apps/events/ticketing_copy";
+import { getPriceFacts, listPlans } from "@/lib/pricing/price-facts";
 
 const SITE_URL = "https://geiger.studio";
 const PAGE = findTourPage("events", "ticketing");
@@ -47,7 +48,7 @@ const LINK = { label: "Geiger Events", href: "/events" };
 const featureName = (cell) => (typeof cell === "string" ? cell : cell.label);
 
 // The same facts the page states, for search engines; the app's @id matches the /events landing so both describe one product.
-const JSON_LD = {
+const jsonLdFor = (prices, faq) => ({
   "@context": "https://schema.org",
   "@graph": [
     {
@@ -63,18 +64,18 @@ const JSON_LD = {
       offers: {
         "@type": "AggregateOffer",
         priceCurrency: "USD",
-        lowPrice: "0",
-        highPrice: "119",
-        offerCount: 4,
+        lowPrice: String(prices.freePlan ? 0 : prices.fromMonthly),
+        highPrice: String(prices.toMonthly),
+        offerCount: prices.plans.length + (prices.freePlan ? 1 : 0),
         url: `${SITE_URL}/pricing`,
-        description: "A $0 plan during early access, then Basic $29, Plus $79 and Pro $119 a month. No platform fee on ticket sales; Stripe's processing fee applies.",
+        description: `${prices.freePlan ? "A free plan, then " : ""}${listPlans(prices)}. No platform fee on ticket sales; Stripe's processing fee applies.`,
       },
       publisher: { "@type": "Organization", "@id": `${SITE_URL}/#organization`, name: "Geiger Studios", url: `${SITE_URL}/` },
     },
     {
       "@type": "FAQPage",
       "@id": `${SITE_URL}${PAGE.href}#faq`,
-      mainEntity: FAQ.map(({ question, answer }) => ({
+      mainEntity: faq.map(({ question, answer }) => ({
         "@type": "Question",
         name: question,
         acceptedAnswer: { "@type": "Answer", text: answer },
@@ -89,13 +90,15 @@ const JSON_LD = {
       ],
     },
   ],
-};
+});
 
 // /apps/events/ticketing: everything Geiger Events sells and how, in plain text a search engine can quote, around the product renders.
-export function EventsTicketingPage() {
+export async function EventsTicketingPage() {
+  const prices = await getPriceFacts();
+  const faq = faqFor(prices);
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdFor(prices, faq)) }} />
       <AreaPage area={PAGE.id} links={findTour("events").pages} linksLabel="More from Geiger Events">
         <AreaHero
           page={PAGE}
@@ -107,7 +110,7 @@ export function EventsTicketingPage() {
         />
 
         <AreaSection title="What is Geiger Events ticketing?" lead={SUMMARY}>
-          <FactList items={FACTS} note={`Checked against the product on ${CHECKED}.`} />
+          <FactList items={factsFor(prices)} note={`Checked against the product on ${CHECKED}.`} />
         </AreaSection>
 
         <AreaSection
@@ -249,11 +252,11 @@ export function EventsTicketingPage() {
           link={{ label: "See pricing", href: "/pricing" }}
         >
           <SpecTable title="On a $25 ticket" head={["", "Amount"]} rows={FEE_EXAMPLE} numeric note={FEE_NOTE} />
-          <FactList items={PLANS} note={PLANS_NOTE} className="sm:grid-cols-3 lg:grid-cols-3" />
+          <FactList items={plansFor(prices)} note={plansNoteFor(prices)} className="sm:grid-cols-3 lg:grid-cols-3" />
         </AreaSection>
 
         <AreaSection id="faq" title="Questions organisers ask" lead="Straight answers about fees, seating, pricing, refunds and what isn't built yet.">
-          <FaqList items={FAQ} />
+          <FaqList items={faq} />
         </AreaSection>
       </AreaPage>
     </>

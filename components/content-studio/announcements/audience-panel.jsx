@@ -125,7 +125,7 @@ export function AudiencePanel({ audience, onChange }) {
         <ChipGroup ariaLabel="Plan status" options={ANNOUNCEMENT_PLAN_STATES} value={audience.planStates} onChange={set('planStates')} />
       </InspectorSection>
       <InspectorSection title="Products">
-        <GroupLabel title="Has unlocked any of" hint="Alpha testers have every product." />
+        <GroupLabel title="Has unlocked any of" hint="Free-plan orgs have every product." />
         <ChipGroup ariaLabel="Products" options={ANNOUNCEMENT_PRODUCTS} value={audience.products} onChange={set('products')} />
       </InspectorSection>
       <InspectorSection title="Organization">

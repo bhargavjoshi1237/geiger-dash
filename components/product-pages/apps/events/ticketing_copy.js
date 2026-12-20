@@ -6,12 +6,15 @@ export const CHECKED = "16 November 2026";
 export const SUMMARY =
   "Geiger Events is event ticketing software for organisers who sell their own tickets. You publish an event page and sell general admission, reserved seats on a seat map you draw, time slots, add-ons, VIP packages and exhibitor booths from it. Buyers pay on Stripe Checkout, the money goes straight to your own Stripe account, and Geiger adds no fee per ticket.";
 
-export const FACTS = [
-  { label: "Fee per ticket", value: "None from Geiger", detail: "You pay only Stripe's processing fee." },
-  { label: "Where ticket money goes", value: "Your own Stripe account", detail: "Each sale is charged directly on it." },
-  { label: "Price", value: "From $29 a month", detail: "Events is one of the main apps on every plan." },
-  { label: "Free trial", value: "15 days", detail: "On the Basic plan, with no card needed." },
-];
+// Prices come from the live pricing version (lib/pricing/price-facts.js), so these take its facts.
+export function factsFor(prices) {
+  return [
+    { label: "Fee per ticket", value: "None from Geiger", detail: "You pay only Stripe's processing fee." },
+    { label: "Where ticket money goes", value: "Your own Stripe account", detail: "Each sale is charged directly on it." },
+    { label: "Price", value: `From $${prices.fromMonthly} a month`, detail: "Events is one of the main apps on every plan." },
+    ...(prices.trialDays ? [{ label: "Free trial", value: `${prices.trialDays} days`, detail: `On the ${prices.plans[0]?.name ?? "Basic"} plan, with no card needed.` }] : []),
+  ];
+}
 
 export const EVENT_TYPES = [
   {
@@ -122,16 +125,29 @@ export const FEE_EXAMPLE = [
 export const FEE_NOTE =
   "Stripe's standard rate for US cards, checked in November 2026. International cards and currency conversion cost more, and rates differ by country.";
 
-// Mirrors /pricing; change both together.
-export const PLANS = [
-  { label: "Basic", value: "$29 a month", detail: "1 main app such as Events, 1 tool, 1 project and 5 people." },
-  { label: "Plus", value: "$79 a month", detail: "2 main apps, 2 tools, 3 projects and 12 people." },
-  { label: "Pro", value: "$119 a month", detail: "3 main apps, 4 tools, 10 projects and 25 people." },
-];
+// What each plan includes, by plan id; prices come from the live pricing version.
+const PLAN_DETAILS = {
+  basic: "1 main app such as Events, 1 tool, 1 project and 5 people.",
+  plus: "2 main apps, 2 tools, 3 projects and 12 people.",
+  pro: "3 main apps, 4 tools, 10 projects and 25 people.",
+};
 
-export const PLANS_NOTE = `Yearly billing gives 2 months free. Plan prices as listed on /pricing on ${CHECKED}.`;
+export function plansFor(prices) {
+  return prices.plans.map((plan) => ({ label: plan.name, value: `$${plan.price} a month`, detail: PLAN_DETAILS[plan.id] ?? "" }));
+}
 
-export const FAQ = [
+export function plansNoteFor(prices) {
+  const free = 12 - prices.yearlyMonths;
+  return `${free > 0 ? `Yearly billing gives ${free} month${free === 1 ? "" : "s"} free. ` : ""}Prices are the ones on /pricing today.`;
+}
+
+export function faqFor(prices) {
+  const free = prices.freePlan ? `The ${prices.freePlan.name} plan is $0 and includes every Geiger app, Events among them, within its limits. ` : "";
+  const trial = prices.trialDays ? `, and ${prices.plans[0]?.name ?? "Basic"} has a ${prices.trialDays}-day free trial with no card needed` : "";
+  return FAQ.map((item) => (item.question === "Is there a free plan?" ? { ...item, answer: `${free}Paid plans start at $${prices.fromMonthly} a month${trial}.` } : item));
+}
+
+const FAQ = [
   {
     question: "Does Geiger Events charge a fee per ticket?",
     answer:
@@ -183,9 +199,10 @@ export const FAQ = [
       "Yes. Geiger Events has an MCP server, so once you sign in and allow access, Claude or another MCP client can list your events, orders and registrations, create, update and publish events, and approve or decline registrations.",
   },
   {
+    // faqFor() replaces this answer with the live prices and trial.
     question: "Is there a free plan?",
     answer:
-      "During early access, the $0 alpha tester plan includes every Geiger app, Events among them, within its limits. Paid plans start at $29 a month, and Basic has a 15-day free trial with no card needed.",
+      "Yes. The Free plan is $0 and includes every Geiger app, Events among them, within its limits.",
   },
   {
     question: "What doesn't Geiger Events ticketing do yet?",

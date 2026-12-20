@@ -4,7 +4,8 @@ import { Calendar, ExternalLink, ShieldCheck, Ticket } from "lucide-react";
 import { ResourcePage, ResourceSection, Showcase, backdropFor } from "@/components/resources/resource-page";
 import { describePlan, formatMoney, ticketBreakdown } from "@/lib/resources/fee-math";
 import { COMPARE_SECTION, COMPARISONS, comparisonSlug, findComparison } from "@/lib/resources/comparisons";
-import { FEES_CHECKED, GEIGER, STRIPE_ONLY_NOTE, calculatorHref, defaultPlan, findFeePlatform } from "@/lib/resources/ticket-fees";
+import { FEES_CHECKED, STRIPE_ONLY_NOTE, calculatorHref, defaultPlan, findFeePlatform, geigerAt } from "@/lib/resources/ticket-fees";
+import { getPriceFacts } from "@/lib/pricing/price-facts";
 
 export const dynamicParams = false;
 
@@ -31,7 +32,6 @@ const GEIGER_PROFILE = {
   embed: "Event pages and websites you publish",
   messaging: "Ticket emails and a buyer portal with tickets, calendar files and receipts",
   payouts: "Your own Stripe account, on Stripe's schedule",
-  limits: "No discovery marketplace; a monthly plan from $29",
 };
 
 const PRICES = [10, 25, 50, 100];
@@ -79,6 +79,8 @@ export default async function ComparisonPage({ params }) {
 
   const { comparison, a, b } = resolved;
   const { title, description } = copyFor(a, b);
+  const GEIGER = geigerAt((await getPriceFacts()).fromMonthly);
+  const geigerProfile = { ...GEIGER_PROFILE, limits: `No discovery marketplace; a monthly plan from $${GEIGER.monthly}` };
   const path = `/compare/${pair}`;
   const columns = [
     { name: a.name, plan: defaultPlan(a), pass: defaultPlan(a).defaultPass },
@@ -205,7 +207,7 @@ export default async function ComparisonPage({ params }) {
                   <th scope="row" className="px-5 py-4 text-left text-xs font-medium text-muted-foreground">{label}</th>
                   <td className="px-5 py-4 leading-6">{a.profile[key]}</td>
                   <td className="px-5 py-4 leading-6">{b.profile[key]}</td>
-                  <td className="bg-muted/40 px-5 py-4 leading-6">{GEIGER_PROFILE[key]}</td>
+                  <td className="bg-muted/40 px-5 py-4 leading-6">{geigerProfile[key]}</td>
                 </tr>
               ))}
             </tbody>

@@ -4,7 +4,8 @@ import { Calendar, ExternalLink, ShieldCheck, Ticket } from "lucide-react";
 import { ResourcePage, ResourceSection, Showcase, backdropFor } from "@/components/resources/resource-page";
 import { FeeCalculator } from "@/components/resources/fee-calculator";
 import { describePlan, formatMoney, ticketBreakdown } from "@/lib/resources/fee-math";
-import { CALCULATOR_HUB_HREF, FEES_CHECKED, FEE_PLATFORMS, GEIGER, STRIPE_ONLY_NOTE, calculatorHref, calculatorSlug, defaultPlan } from "@/lib/resources/ticket-fees";
+import { CALCULATOR_HUB_HREF, FEES_CHECKED, FEE_PLATFORMS, STRIPE_ONLY_NOTE, calculatorHref, calculatorSlug, defaultPlan, geigerAt } from "@/lib/resources/ticket-fees";
+import { getPriceFacts } from "@/lib/pricing/price-facts";
 import { comparisonsFor } from "@/lib/resources/comparisons";
 
 export const dynamicParams = false;
@@ -53,6 +54,7 @@ export default async function FeeCalculatorPage({ params }) {
   if (!platform) notFound();
 
   const { plan, sample, description } = copyFor(platform);
+  const GEIGER = geigerAt((await getPriceFacts()).fromMonthly);
   const onGeiger = ticketBreakdown(GEIGER.plan, 25);
   const path = calculatorHref(platform);
   const estimate = platform.plans.some((entry) => entry.estimate);

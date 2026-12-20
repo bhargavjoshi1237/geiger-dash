@@ -29,13 +29,13 @@ const LOGIN_URL = `/login?next=${encodeURIComponent("/pricing")}`;
 const ERRORS = {
   no_apps: "Pick at least one app.",
   invalid_org: "You don't have access to that organization.",
-  already_subscribed: "This organization already has a plan, so it can't Join the Alpha.",
+  already_subscribed: "This organization already has a plan, so it can't also join the free plan.",
 };
 
 // An org already on the beta reopens with the apps it has.
 const betaAppsFor = (entitlements) => (entitlements?.isBeta ? entitlements.unlockedProducts : []);
 
-// The pricing page's beta strip; "Join the Alpha" opens an app picker that puts the org on the free Alpha tester plan.
+// The pricing page's beta strip; "Join" opens an app picker that puts the org on the free plan.
 export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], entitlementsByOrg = {} }) {
   const router = useRouter();
   const count = (value, one, many) => `${value} ${value === 1 ? one : many}`;
@@ -59,7 +59,7 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
       return;
     }
     if (!organizations.length) {
-      toast.error("Create an organization first to Join the Alpha.");
+      toast.error("Create an organization first to join.");
       router.push("/org");
       return;
     }
@@ -84,7 +84,7 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
     try {
       const result = await joinBetaAction({ organizationId: orgId, apps });
       if (result?.ok) {
-        toast.success(isBeta ? "Beta apps updated." : "You're in the beta. Your apps are unlocked.");
+        toast.success(isBeta ? "Your apps are updated." : "You're in. Your apps are unlocked.");
         setOpen(false);
         router.push(`/org/${orgId}`);
         return;
@@ -93,9 +93,9 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
         router.push(LOGIN_URL);
         return;
       }
-      toast.error(ERRORS[result?.error] ?? "Couldn't Join the Alpha. Please try again.");
+      toast.error(ERRORS[result?.error] ?? "Couldn't join. Please try again.");
     } catch {
-      toast.error("Couldn't Join the Alpha. Please try again.");
+      toast.error("Couldn't join. Please try again.");
     } finally {
       setJoining(false);
     }
@@ -106,14 +106,14 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
       <div className="mt-6 flex flex-col gap-3 rounded-xl border border-dashed border-border-strong px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <p className="flex flex-col gap-1 text-sm sm:flex-row sm:items-baseline sm:gap-3.5">
           <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{betaPlan.name}</span>
-          Every app for $0 during early access: {projects}, {people}, {storage}, {aiCredits}.
+          Every app for $0: {projects}, {people}, {storage}, {aiCredits}.
         </p>
         <button
           type="button"
           onClick={openDialog}
           className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm text-sm font-semibold transition-colors hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Join early access
+          Join
           <ArrowRight className="size-4" />
         </button>
       </div>
@@ -122,9 +122,9 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
         <DialogContent className="sm:max-w-xl">
           <form onSubmit={handleSubmit} className="grid gap-5">
             <DialogHeader>
-              <DialogTitle>Join Geiger early access</DialogTitle>
+              <DialogTitle>Join Geiger for free</DialogTitle>
               <DialogDescription>
-                Pick the apps you want. They&apos;re free during early access, with {projects}, {people}, {storage} and{" "}
+                Pick the apps you want. They&apos;re free, with {projects}, {people}, {storage} and{" "}
                 {aiCredits}.
               </DialogDescription>
             </DialogHeader>
@@ -148,7 +148,7 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
 
             {hasPaidPlan ? (
               <p className="rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground">
-                {entitlements.planName} is already active on this organization, so it can&apos;t Join the Alpha.
+                {entitlements.planName} is already active on this organization, so it can&apos;t also join the free plan.
               </p>
             ) : (
               <div className="grid gap-2.5">
@@ -227,7 +227,7 @@ export function BetaSignup({ betaPlan, isAuthed = false, organizations = [], ent
                   ) : isBeta ? (
                     "Update apps"
                   ) : (
-                    "Join beta"
+                    "Join"
                   )}
                 </Button>
               </div>
