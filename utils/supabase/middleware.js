@@ -24,6 +24,7 @@ const PUBLIC_PREFIXES = [
   '/events/r/', // public registration page
   '/events/api/checkout', // ticket checkout, verify and ticket email, called from the public event page
   '/events/api/stripe/webhook', // Stripe's signed server-to-server callback
+  '/events/api/pay/webhook', // Stripe's signed callback for sales on organizations' own accounts
   '/events/display/', // venue display boards
   '/events/checkin/', // staff scanner, gated by the event's staff access code
   '/events/door/', // door sales, gated by a staff access code
