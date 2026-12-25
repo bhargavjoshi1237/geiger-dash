@@ -4,23 +4,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
-  Archive,
   Building2,
-  Camera,
   Check,
   Clock,
   Copy,
   ExternalLink,
   Gauge,
   Globe,
-  KeyRound,
   Link2,
   Loader2,
   Mail,
   MoreHorizontal,
   Pencil,
   Plus,
-  Power,
   RefreshCw,
   Settings2,
   ShieldCheck,
@@ -98,6 +94,8 @@ import { getOrgEntitlements, isProductUnlocked } from '@/lib/billing/entitlement
 import { domainRecord } from '@/lib/oauth/email-policy'
 import { inviteErrorText } from '@/lib/org/invite-errors'
 import { cn } from '@/lib/utils'
+import { GeneralSettingsTab } from './_components/general-settings-tab'
+import { SettingsField, SettingsSection, SettingsSectionFooter } from './_components/settings-section'
 const ORG_ROUTE = '/org'
 
 const AWS_DEPLOYMENT_LOCATIONS = [
@@ -339,42 +337,6 @@ function memberRoleLabel(member) {
   return member.role || 'Member'
 }
 
-// One settings block: bordered card, a titled header row with an optional aside,
-// and a body. Shared by the settings tabs so every tab keeps the same rhythm.
-function SettingsSection({ title, description, aside, children, bodyClassName }) {
-  return (
-    <section className="overflow-hidden rounded-lg border border-border bg-surface-card">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">{title}</p>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
-        {aside ? <div className="shrink-0">{aside}</div> : null}
-      </header>
-      {children ? <div className={cn('p-4', bodyClassName)}>{children}</div> : null}
-    </section>
-  )
-}
-
-// Actions attached to the bottom of a SettingsSection (used with bodyClassName="p-0").
-function SettingsSectionFooter({ children }) {
-  return (
-    <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">{children}</div>
-  )
-}
-
-// Label + control pair inside a settings section body.
-function SettingsField({ id, label, className, children }) {
-  return (
-    <div className={cn('grid gap-1.5', className)}>
-      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
-        {label}
-      </Label>
-      {children}
-    </div>
-  )
-}
-
 function MemberAvatar({ member }) {
   if (member.avatarUrl) {
     return (
@@ -526,7 +488,7 @@ function MembersTab({ organization, userId, roleLabel, canManage }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="divide-y divide-border">
       {canManage && (
         <SettingsSection title="Invite a teammate" description="They get access to this workspace and its projects.">
           <form onSubmit={handleInvite} className="flex flex-col gap-2 sm:flex-row">
@@ -535,7 +497,7 @@ function MembersTab({ organization, userId, roleLabel, canManage }) {
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="name@company.com"
-              className="flex-1 bg-surface-subtle"
+              className="flex-1 border-border bg-surface-subtle"
             />
             <Select value={inviteRole} onValueChange={setInviteRole}>
               <SelectTrigger className="w-full bg-surface-subtle sm:w-[160px]">
@@ -566,7 +528,7 @@ function MembersTab({ organization, userId, roleLabel, canManage }) {
         >
           <div className="divide-y divide-border">
             {requests.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 px-4 py-3">
+              <div key={r.id} className="flex items-center gap-3 px-6 py-3">
                 <MemberAvatar member={r} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">{r.name || r.email || 'Unknown user'}</p>
@@ -614,7 +576,7 @@ function MembersTab({ organization, userId, roleLabel, canManage }) {
               const fixed = m.isOwner || m.isCreator
               const manageable = canManage && !fixed && !isSelf
               return (
-                <div key={m.userId || m.email} className="flex items-center gap-3 px-4 py-3">
+                <div key={m.userId || m.email} className="flex items-center gap-3 px-6 py-3">
                   <MemberAvatar member={m} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -690,7 +652,7 @@ function MembersTab({ organization, userId, roleLabel, canManage }) {
         >
           <div className="divide-y divide-border">
             {invites.map((i) => (
-              <div key={i.id} className="flex items-center gap-3 px-4 py-3">
+              <div key={i.id} className="flex items-center gap-3 px-6 py-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-surface-subtle text-muted-foreground">
                   <Mail className="size-4" />
                 </span>
@@ -767,7 +729,7 @@ function CopyRow({ label, value }) {
     <div className="grid gap-1.5">
       <Label className="text-xs text-muted-foreground">{label}</Label>
       <div className="flex items-center gap-2">
-        <Input readOnly value={value} className="flex-1 bg-surface-subtle text-xs" />
+        <Input readOnly value={value} className="flex-1 border-border bg-surface-subtle text-xs" />
         <Button
           type="button"
           variant="outline"
@@ -943,21 +905,12 @@ function OAuthTab({ organization }) {
   // Setup / edit form.
   if (editing || !provider) {
     return (
-      <form onSubmit={handleSave} className="space-y-4">
-        <div className="rounded-lg border border-border bg-surface-card p-4">
-          <div className="flex items-center gap-2">
-            <KeyRound className="size-4 text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">
-              {provider ? 'Edit OAuth provider' : 'Set up OAuth'}
-            </p>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Connect an OAuth2 / OIDC identity provider so your members can sign in through it.
-            Register the redirect URI below at your provider.
-          </p>
-        </div>
-
-        <div className="grid gap-4 rounded-lg border border-border bg-surface-card p-4">
+      <form onSubmit={handleSave}>
+        <SettingsSection
+          title={provider ? 'Edit OAuth provider' : 'Set up OAuth'}
+          description="Let members sign in through your OAuth 2.0 or OpenID Connect provider. Register the redirect URI below with it."
+          bodyClassName="grid gap-4"
+        >
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Provider name</Label>
@@ -965,13 +918,13 @@ function OAuthTab({ organization }) {
                 value={draft.providerName}
                 onChange={(e) => set('providerName')(e.target.value)}
                 placeholder="Acme SSO"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
             <div className="grid gap-1.5">
               <Label>Protocol</Label>
               <Select value={draft.providerType} onValueChange={set('providerType')}>
-                <SelectTrigger className="bg-surface-subtle">
+                <SelectTrigger className="border-border bg-surface-subtle">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -988,7 +941,7 @@ function OAuthTab({ organization }) {
               value={draft.emailDomains}
               onChange={(e) => set('emailDomains')(e.target.value)}
               placeholder="acme.com, acme.io"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
             <p className="text-xs text-muted-foreground">
               Members with these email domains are routed to this provider at sign-in. You&rsquo;ll verify each one with a
@@ -1003,7 +956,7 @@ function OAuthTab({ organization }) {
                 value={draft.discoveryUrl}
                 onChange={(e) => set('discoveryUrl')(e.target.value)}
                 placeholder="https://idp.example.com/.well-known/openid-configuration"
-                className="flex-1 bg-surface-subtle"
+                className="flex-1 border-border bg-surface-subtle"
               />
               <Button
                 type="button"
@@ -1028,7 +981,7 @@ function OAuthTab({ organization }) {
               value={draft.authorizationUrl}
               onChange={(e) => set('authorizationUrl')(e.target.value)}
               placeholder="https://idp.example.com/authorize"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
           </div>
           <div className="grid gap-1.5">
@@ -1037,7 +990,7 @@ function OAuthTab({ organization }) {
               value={draft.tokenUrl}
               onChange={(e) => set('tokenUrl')(e.target.value)}
               placeholder="https://idp.example.com/token"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
           </div>
           <div className="grid gap-1.5">
@@ -1046,7 +999,7 @@ function OAuthTab({ organization }) {
               value={draft.userinfoUrl}
               onChange={(e) => set('userinfoUrl')(e.target.value)}
               placeholder="https://idp.example.com/userinfo"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
           </div>
 
@@ -1056,7 +1009,7 @@ function OAuthTab({ organization }) {
               <Input
                 value={draft.clientId}
                 onChange={(e) => set('clientId')(e.target.value)}
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
             <div className="grid gap-1.5">
@@ -1066,7 +1019,7 @@ function OAuthTab({ organization }) {
                 value={draft.clientSecret}
                 onChange={(e) => set('clientSecret')(e.target.value)}
                 placeholder={provider?.hasSecret ? '•••••• (leave blank to keep)' : ''}
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
           </div>
@@ -1077,7 +1030,7 @@ function OAuthTab({ organization }) {
               value={draft.scopes}
               onChange={(e) => set('scopes')(e.target.value)}
               placeholder="openid email profile"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
           </div>
 
@@ -1088,7 +1041,7 @@ function OAuthTab({ organization }) {
                 value={draft.mapEmail}
                 onChange={(e) => set('mapEmail')(e.target.value)}
                 placeholder="email"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
             <div className="grid gap-1.5">
@@ -1097,7 +1050,7 @@ function OAuthTab({ organization }) {
                 value={draft.mapName}
                 onChange={(e) => set('mapName')(e.target.value)}
                 placeholder="name"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
             <div className="grid gap-1.5">
@@ -1106,12 +1059,12 @@ function OAuthTab({ organization }) {
                 value={draft.mapAvatar}
                 onChange={(e) => set('mapAvatar')(e.target.value)}
                 placeholder="picture"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-subtle p-3">
+          <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-foreground">Use PKCE</p>
               <p className="text-xs text-muted-foreground">Recommended for OIDC providers.</p>
@@ -1120,9 +1073,9 @@ function OAuthTab({ organization }) {
           </div>
 
           {redirectUri && <CopyRow label="Redirect URI" value={redirectUri} />}
-        </div>
+        </SettingsSection>
 
-        <div className="flex justify-end gap-2">
+        <SettingsSectionFooter>
           {provider && (
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
               Cancel
@@ -1132,7 +1085,7 @@ function OAuthTab({ organization }) {
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
             Save provider
           </Button>
-        </div>
+        </SettingsSectionFooter>
       </form>
     )
   }
@@ -1140,26 +1093,15 @@ function OAuthTab({ organization }) {
   // Management view.
   const unverifiedDomains = provider.emailDomains.filter((d) => !provider.verifiedDomains.includes(d))
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between rounded-lg border border-border bg-surface-card p-4">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-            <KeyRound className="size-5" />
-          </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-medium text-foreground">{provider.providerName || 'OAuth provider'}</p>
-              <Badge variant={provider.enabled ? 'success' : 'secondary'}>
-                {provider.enabled ? 'Enabled' : 'Disabled'}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground uppercase">{provider.providerType}</p>
-          </div>
-        </div>
-        <Switch checked={provider.enabled} onCheckedChange={handleToggleEnabled} />
-      </div>
-
-      <div className="grid gap-4 rounded-lg border border-border bg-surface-card p-4">
+    <div>
+      <SettingsSection
+        title={provider.providerName || 'OAuth provider'}
+        description={`${provider.providerType === 'oauth2' ? 'OAuth 2.0' : 'OpenID Connect'}, ${provider.enabled ? 'enabled' : 'disabled'}`}
+        aside={
+          <Switch checked={provider.enabled} onCheckedChange={handleToggleEnabled} aria-label="Enable this provider" />
+        }
+        bodyClassName="grid gap-4"
+      >
         <div className="grid gap-1.5">
           <Label className="text-xs text-muted-foreground">Email domains</Label>
           {provider.emailDomains?.length ? (
@@ -1183,7 +1125,7 @@ function OAuthTab({ organization }) {
           )}
         </div>
         {unverifiedDomains.length ? (
-          <div className="grid gap-3 rounded-lg border border-border bg-surface-subtle p-3">
+          <div className="grid gap-3">
             <p className="text-xs text-muted-foreground">
               Prove you own {unverifiedDomains.length === 1 ? 'this domain' : 'these domains'}: add a TXT record with this
               value at each name below, then check the records. SSO works for a domain once it&rsquo;s verified.
@@ -1209,21 +1151,21 @@ function OAuthTab({ organization }) {
         <CopyRow label="SSO login link" value={loginUrl} />
         <div className="grid gap-1.5">
           <Label className="text-xs text-muted-foreground">Client ID</Label>
-          <Input readOnly value={provider.clientId || ''} className="bg-surface-subtle text-xs" />
+          <Input readOnly value={provider.clientId || ''} className="border-border bg-surface-subtle text-xs" />
         </div>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Link2 className="size-3.5" />
           Share the SSO login link with members, or wire it from the login page.
         </p>
-      </div>
+      </SettingsSection>
 
-      <div className="flex justify-between gap-2">
+      <SettingsSectionFooter>
         <Button
           type="button"
           variant="ghost"
           onClick={handleDelete}
           disabled={deleting}
-          className="text-red-600 dark:text-red-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+          className="mr-auto text-red-600 dark:text-red-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
         >
           {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
           Remove
@@ -1232,7 +1174,7 @@ function OAuthTab({ organization }) {
           <Pencil className="size-4" />
           Edit provider
         </Button>
-      </div>
+      </SettingsSectionFooter>
     </div>
   )
 }
@@ -1364,7 +1306,7 @@ function DomainTab({ organization }) {
         aside={<Badge variant="success">Active</Badge>}
         bodyClassName="p-0"
       >
-        <div className="flex items-center gap-3 p-4">
+        <div className="flex items-center gap-3 px-6 py-5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-subtle text-muted-foreground">
             <Globe className="size-4" />
           </span>
@@ -1423,7 +1365,7 @@ function DomainTab({ organization }) {
       description="Pick a subdomain to host this workspace. Visitors to it see only this organization."
       bodyClassName="p-0"
     >
-      <SettingsField id={`subdomain-${organization.id}`} label="Subdomain" className="p-4">
+      <SettingsField id={`subdomain-${organization.id}`} label="Subdomain" className="px-6 py-5">
         <div className="flex items-stretch overflow-hidden rounded-md border border-border bg-surface-subtle focus-within:ring-2 focus-within:ring-ring">
           <input
             id={`subdomain-${organization.id}`}
@@ -1585,20 +1527,12 @@ function EmailTemplatesTab({ organization }) {
   // Create / edit form.
   if (mode === 'form') {
     return (
-      <form onSubmit={handleSave} className="space-y-4">
-        <div className="rounded-lg border border-border bg-surface-card p-4">
-          <div className="flex items-center gap-2">
-            <Mail className="size-4 text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">
-              {editingId ? 'Edit email template' : 'New email template'}
-            </p>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Design a reusable, branded email for one of your events. Sends draw from your organization&apos;s shared email purse.
-          </p>
-        </div>
-
-        <div className="grid gap-4 rounded-lg border border-border bg-surface-card p-4">
+      <form onSubmit={handleSave}>
+        <SettingsSection
+          title={editingId ? 'Edit email template' : 'New email template'}
+          description="Design a reusable, branded email for one of your events. Sends draw from your organization's shared email purse."
+          bodyClassName="grid gap-4"
+        >
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Template name</Label>
@@ -1606,7 +1540,7 @@ function EmailTemplatesTab({ organization }) {
                 value={draft.name}
                 onChange={(e) => set('name')(e.target.value)}
                 placeholder="Launch invite"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
             <div className="grid gap-1.5">
@@ -1615,7 +1549,7 @@ function EmailTemplatesTab({ organization }) {
                 value={draft.eventName}
                 onChange={(e) => set('eventName')(e.target.value)}
                 placeholder="Summer Launch 2026"
-                className="bg-surface-subtle"
+                className="border-border bg-surface-subtle"
               />
             </div>
           </div>
@@ -1626,7 +1560,7 @@ function EmailTemplatesTab({ organization }) {
               value={draft.subject}
               onChange={(e) => set('subject')(e.target.value)}
               placeholder="You're invited to our launch"
-              className="bg-surface-subtle"
+              className="border-border bg-surface-subtle"
             />
           </div>
 
@@ -1646,7 +1580,7 @@ function EmailTemplatesTab({ organization }) {
           <div className="grid gap-1.5 sm:max-w-[200px]">
             <Label>Status</Label>
             <Select value={draft.status} onValueChange={set('status')}>
-              <SelectTrigger className="bg-surface-subtle">
+              <SelectTrigger className="border-border bg-surface-subtle">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1655,9 +1589,9 @@ function EmailTemplatesTab({ organization }) {
               </SelectContent>
             </Select>
           </div>
-        </div>
+        </SettingsSection>
 
-        <div className="flex justify-end gap-2">
+        <SettingsSectionFooter>
           <Button
             type="button"
             variant="ghost"
@@ -1672,89 +1606,71 @@ function EmailTemplatesTab({ organization }) {
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
             {editingId ? 'Save template' : 'Create template'}
           </Button>
-        </div>
+        </SettingsSectionFooter>
       </form>
     )
   }
 
   // List view.
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-card p-4">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-            <Mail className="size-5" />
-          </span>
-          <div>
-            <p className="text-sm font-medium text-foreground">Email templates</p>
-            <p className="text-xs text-muted-foreground">Reusable branded emails for your events.</p>
-          </div>
-        </div>
-        <Button type="button" onClick={startCreate}>
+    <SettingsSection
+      title="Email templates"
+      description="Reusable branded emails for your events."
+      aside={
+        <Button type="button" size="sm" onClick={startCreate}>
           <Plus className="size-4" />
           New template
         </Button>
-      </div>
-
+      }
+      bodyClassName="p-0"
+    >
       {templates.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-surface-card px-6 py-10 text-center">
-          <Mail className="size-6 text-muted-foreground" />
-          <p className="text-sm font-medium text-foreground">No templates yet</p>
-          <p className="max-w-xs text-xs text-muted-foreground">
-            Create your first branded email template to reuse across your events.
-          </p>
-          <Button type="button" variant="outline" className="mt-2 border-border bg-surface-subtle" onClick={startCreate}>
-            <Plus className="size-4" />
-            New template
-          </Button>
-        </div>
+        <p className="px-6 py-10 text-center text-sm text-muted-foreground">No templates yet.</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-surface-card">
-          <div className="divide-y divide-border">
-            {templates.map((t) => (
-              <div key={t.id} className="flex items-center gap-3 px-3 py-2.5">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-subtle text-muted-foreground">
-                  <Mail className="size-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="truncate text-sm font-medium text-foreground">{t.name}</p>
-                    <Badge variant={t.status === 'active' ? 'success' : 'secondary'}>
-                      {t.status === 'active' ? 'Active' : 'Draft'}
-                    </Badge>
-                  </div>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {t.eventName ? `${t.eventName} · ` : ''}
-                    {t.subject || 'No subject'}
-                  </p>
+        <div className="mt-2 divide-y divide-border">
+          {templates.map((t) => (
+            <div key={t.id} className="flex items-center gap-3 px-6 py-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-subtle text-muted-foreground">
+                <Mail className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-medium text-foreground">{t.name}</p>
+                  <Badge variant={t.status === 'active' ? 'success' : 'secondary'}>
+                    {t.status === 'active' ? 'Active' : 'Draft'}
+                  </Badge>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Edit template"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => startEdit(t)}
-                >
-                  <Pencil className="size-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Delete template"
-                  disabled={deletingId === t.id}
-                  className="text-red-600 dark:text-red-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
-                  onClick={() => handleDelete(t)}
-                >
-                  {deletingId === t.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                </Button>
+                <p className="truncate text-xs text-muted-foreground">
+                  {t.eventName ? `${t.eventName} · ` : ''}
+                  {t.subject || 'No subject'}
+                </p>
               </div>
-            ))}
-          </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Edit template"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => startEdit(t)}
+              >
+                <Pencil className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Delete template"
+                disabled={deletingId === t.id}
+                className="text-red-600 dark:text-red-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                onClick={() => handleDelete(t)}
+              >
+                {deletingId === t.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+              </Button>
+            </div>
+          ))}
         </div>
       )}
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -1769,7 +1685,7 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
     : Math.max(members.length, 1)
   const isOwner = organization.owner === userId
   const isCreator = organization.created_by === userId
-  // Org administration (edit / archive / deactivate / settings) is owner-only,
+  // Org administration (settings and usage) is owner-only,
   // matching the RLS model where `org.*` abilities aren't an open module.
   const canManage = isOwner || isCreator
   // Show the OAuth tab only when this org bought the OAuth add-on (derived from
@@ -1790,21 +1706,11 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
   )
   const role = isOwner ? 'Owner' : isCreator ? 'Creator' : 'Member'
   const statusLabel = organization.is_active ? 'Active' : 'Inactive'
-  const [editOpen, setEditOpen] = useState(false)
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const [deactivateOpen, setDeactivateOpen] = useState(false)
   // A join-request notification links here with ?members=<id>, opening Members settings straight away.
   const [settingsOpen, setSettingsOpen] = useState(openMembers && canManage)
   const [activeSettingsTab, setActiveSettingsTab] = useState(openMembers ? 'members' : 'general')
-  const [editForm, setEditForm] = useState({
-    name: organization.name || '',
-    description: organization.description || '',
-    country: organization.country || '',
-    phone: organization.phone || '',
-  })
   const [avatarPreview, setAvatarPreview] = useState(null)
   const [avatarUploading, setAvatarUploading] = useState(false)
-  const avatarInputRef = useRef(null)
 
   async function handleAvatarChange(e) {
     const file = e.target.files?.[0]
@@ -1825,22 +1731,6 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
     e.target.value = ''
   }
 
-  function handleEditSave(event) {
-    event.preventDefault()
-    toast.success('Organization updated.')
-    setEditOpen(false)
-  }
-
-  function handleArchiveConfirm() {
-    toast.success('Organization archived.')
-    setArchiveOpen(false)
-  }
-
-  function handleDeactivateConfirm() {
-    toast.success('Organization deactivated.')
-    setDeactivateOpen(false)
-  }
-
   function handleOpenOrganization() {
     if (organization?.id) {
       router.push(`/org/${organization.id}`)
@@ -1857,6 +1747,8 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
             className="group cursor-pointer border-border bg-surface-subtle py-0 text-foreground transition-colors duration-200 hover:border-border-strong"
             onClick={handleOpenOrganization}
             onKeyDown={(event) => {
+              // Keys pressed in the card's menu bubble up here; only the card itself opens the organization.
+              if (event.target !== event.currentTarget) return
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 handleOpenOrganization()
@@ -1926,19 +1818,6 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
                     {canManage ? (
                       <>
                         <DropdownMenuSeparator className="bg-surface-hover" />
-                        <DropdownMenuItem className="cursor-pointer gap-2 text-xs focus:bg-surface-active focus:text-foreground" onClick={() => setEditOpen(true)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuItem className="cursor-pointer gap-2 text-xs focus:bg-surface-active focus:text-foreground" onClick={() => setArchiveOpen(true)}>
-                          <Archive className="h-3.5 w-3.5" />
-                          Archive
-                        </DropdownMenuItem>
-                        <DropdownMenuItem className="cursor-pointer gap-2 text-xs focus:bg-surface-active focus:text-foreground" onClick={() => setDeactivateOpen(true)}>
-                          <Power className="h-3.5 w-3.5" />
-                          Deactivate
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator className="bg-surface-hover" />
                         <DropdownMenuItem className="cursor-pointer gap-2 text-xs focus:bg-surface-active focus:text-foreground" onClick={() => setSettingsOpen(true)}>
                           <Settings2 className="h-3.5 w-3.5" />
                           Settings
@@ -1980,26 +1859,8 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
             <ExternalLink className="h-3.5 w-3.5" />
             Open
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => startEdit()} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs focus:bg-surface-active focus:text-foreground">
-            <ExternalLink className="h-3.5 w-3.5" />
-            Edit
-          </ContextMenuItem>
-          
           {canManage ? (
             <>
-              <ContextMenuSeparator className="bg-surface-hover" />
-              <ContextMenuItem onClick={() => setEditOpen(true)} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs focus:bg-surface-active focus:text-foreground">
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </ContextMenuItem>
-              <ContextMenuItem onClick={() => setArchiveOpen(true)} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs focus:bg-surface-active focus:text-foreground">
-                <Archive className="h-3.5 w-3.5" />
-                Archive
-              </ContextMenuItem>
-              <ContextMenuItem onClick={() => setDeactivateOpen(true)} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs focus:bg-surface-active focus:text-foreground">
-                <Power className="h-3.5 w-3.5" />
-                Deactivate
-              </ContextMenuItem>
               <ContextMenuSeparator className="bg-surface-hover" />
               <ContextMenuItem onClick={() => setSettingsOpen(true)} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs focus:bg-surface-active focus:text-foreground">
                 <Settings2 className="h-3.5 w-3.5" />
@@ -2023,250 +1884,81 @@ function OrganizationCard({ organization, userId, openMembers = false }) {
       </ContextMenu>
 
       {canManage ? (
-        <>
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="geiger-flow-palette max-w-lg border-border bg-surface-subtle text-foreground">
-          <DialogHeader>
-            <DialogTitle>Edit organization</DialogTitle>
-            <DialogDescription>Update the basic workspace details for this organization.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleEditSave} className="space-y-4">
-            <div className="grid gap-2">
-              <Label htmlFor={`org-name-${organization.id}`}>Name</Label>
-              <Input
-                id={`org-name-${organization.id}`}
-                value={editForm.name}
-                onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))}
-              />
+        <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+          <DialogContent className="geiger-flow-palette max-w-2xl gap-0 overflow-hidden border-border bg-surface-subtle p-0 text-foreground shadow-xl">
+            <DialogHeader className="border-b border-border px-6 py-4">
+              <div className="flex items-center gap-2">
+                <Settings2 className="h-5 w-5 text-muted-foreground" />
+                <DialogTitle className="text-base font-medium text-foreground">Organization Settings</DialogTitle>
+              </div>
+            </DialogHeader>
+
+            <div className="flex border-b border-border bg-surface-subtle">
+              {[
+                { id: 'general', label: 'General' },
+                { id: 'members', label: 'Members' },
+                { id: 'security', label: 'Security' },
+                ...(hasSubdomainAddon ? [{ id: 'domain', label: 'Domain' }] : []),
+                ...(hasEmailTemplateAddon ? [{ id: 'emails', label: 'Emails' }] : []),
+                ...(hasOauthAddon ? [{ id: 'oauth', label: 'OAuth' }] : []),
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveSettingsTab(tab.id)}
+                  className={`flex-1 border-b-2 py-2.5 text-sm font-medium transition-colors ${activeSettingsTab === tab.id ? 'border-foreground bg-surface-hover/30 text-foreground' : 'border-transparent text-muted-foreground hover:bg-surface-hover/20 hover:text-foreground'}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor={`org-description-${organization.id}`}>Description</Label>
-              <Textarea
-                id={`org-description-${organization.id}`}
-                value={editForm.description}
-                onChange={(event) => setEditForm((current) => ({ ...current, description: event.target.value }))}
-                className="min-h-24 resize-none"
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor={`org-country-${organization.id}`}>Country</Label>
-                <Input
-                  id={`org-country-${organization.id}`}
-                  value={editForm.country}
-                  onChange={(event) => setEditForm((current) => ({ ...current, country: event.target.value }))}
+
+            <div className="max-h-[70vh] overflow-y-auto">
+              {activeSettingsTab === 'general' && (
+                <GeneralSettingsTab
+                  organization={organization}
+                  avatarSrc={avatarPreview || organization.avatar_url}
+                  avatarUploading={avatarUploading}
+                  onAvatarChange={handleAvatarChange}
                 />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor={`org-phone-${organization.id}`}>Phone</Label>
-                <Input
-                  id={`org-phone-${organization.id}`}
-                  value={editForm.phone}
-                  onChange={(event) => setEditForm((current) => ({ ...current, phone: event.target.value }))}
+              )}
+
+              {activeSettingsTab === 'members' && (
+                <MembersTab
+                  organization={organization}
+                  userId={userId}
+                  roleLabel={role}
+                  canManage={canManage}
                 />
-              </div>
+              )}
+
+              {activeSettingsTab === 'security' && (
+                <div className="divide-y divide-border">
+                  <div className="flex items-center justify-between gap-4 px-6 py-5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground">Workspace Active</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Allow members to access this workspace.</p>
+                    </div>
+                    <Switch defaultChecked={Boolean(organization.is_active)} />
+                  </div>
+                  <div className="flex items-center justify-between gap-4 px-6 py-5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground">Require Approval For New Joins</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Review incoming requests before access is granted.</p>
+                    </div>
+                    <Switch />
+                  </div>
+                </div>
+              )}
+
+              {activeSettingsTab === 'domain' && hasSubdomainAddon && <DomainTab organization={organization} />}
+
+              {activeSettingsTab === 'emails' && hasEmailTemplateAddon && <EmailTemplatesTab organization={organization} />}
+
+              {activeSettingsTab === 'oauth' && hasOauthAddon && <OAuthTab organization={organization} />}
             </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setEditOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit">Save Changes</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
-        <DialogContent className="geiger-flow-palette max-w-md border-border bg-surface-subtle text-foreground">
-          <DialogHeader>
-            <DialogTitle>Archive organization</DialogTitle>
-            <DialogDescription>
-              This will move {organization.name || 'this organization'} into the archive view without removing it.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setArchiveOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleArchiveConfirm}>Archive</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={deactivateOpen} onOpenChange={setDeactivateOpen}>
-        <DialogContent className="geiger-flow-palette max-w-md border-border bg-surface-subtle text-foreground">
-          <DialogHeader>
-            <DialogTitle>Deactivate organization</DialogTitle>
-            <DialogDescription>
-              This will disable the workspace and keep it available for later reactivation.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeactivateOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="secondary" onClick={handleDeactivateConfirm}>
-              Deactivate
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="geiger-flow-palette max-w-2xl overflow-hidden border-border bg-surface-subtle p-0 text-foreground shadow-xl">
-          <DialogHeader className="border-b border-border p-4">
-            <div className="flex items-center gap-2">
-              <Settings2 className="h-5 w-5 text-muted-foreground" />
-              <DialogTitle className="text-base font-medium text-foreground">Organization Settings</DialogTitle>
-            </div>
-          </DialogHeader>
-
-          <div className="flex border-b border-border bg-surface-subtle">
-            {[
-              { id: 'general', label: 'General' },
-              { id: 'members', label: 'Members' },
-              { id: 'security', label: 'Security' },
-              ...(hasSubdomainAddon ? [{ id: 'domain', label: 'Domain' }] : []),
-              ...(hasEmailTemplateAddon ? [{ id: 'emails', label: 'Emails' }] : []),
-              ...(hasOauthAddon ? [{ id: 'oauth', label: 'OAuth' }] : []),
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSettingsTab(tab.id)}
-                className={`flex-1 border-b-2 py-2.5 text-sm font-medium transition-colors ${activeSettingsTab === tab.id ? 'border-foreground bg-surface-hover/30 text-foreground' : 'border-transparent text-muted-foreground hover:bg-surface-hover/20 hover:text-foreground'}`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="max-h-[460px] overflow-y-auto bg-surface-subtle p-6">
-            {activeSettingsTab === 'general' && (
-              <SettingsSection
-                title="Organization profile"
-                description="How this workspace appears across the Geiger suite."
-                bodyClassName="p-0"
-              >
-                <div className="flex items-center gap-4 p-4">
-                  <button
-                    type="button"
-                    onClick={() => avatarInputRef.current?.click()}
-                    disabled={avatarUploading}
-                    aria-label="Change organization icon"
-                    className="group/avatar relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-subtle disabled:pointer-events-none"
-                  >
-                    {avatarPreview || organization.avatar_url ? (
-                      <Image src={avatarPreview || organization.avatar_url} alt="" fill className="object-cover" />
-                    ) : (
-                      <span className="select-none text-xl font-semibold text-foreground">
-                        {(organization.name || 'O').slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover/avatar:opacity-100">
-                      <Camera className="size-5 text-white" />
-                    </span>
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground">Organization icon</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">PNG, JPG, or WebP · max 2 MB</p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={avatarUploading}
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="shrink-0 border-border bg-surface-subtle"
-                  >
-                    {avatarUploading ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
-                    {avatarUploading ? 'Uploading…' : 'Upload'}
-                  </Button>
-                  <input
-                    ref={avatarInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={handleAvatarChange}
-                  />
-                </div>
-
-                <div className="grid gap-4 border-t border-border p-4 sm:grid-cols-2">
-                  <SettingsField
-                    id={`settings-name-${organization.id}`}
-                    label="Workspace name"
-                    className="sm:col-span-2"
-                  >
-                    <Input
-                      id={`settings-name-${organization.id}`}
-                      defaultValue={organization.name || ''}
-                      className="bg-surface-subtle"
-                    />
-                  </SettingsField>
-                  <SettingsField id={`settings-country-${organization.id}`} label="Country">
-                    <Input
-                      id={`settings-country-${organization.id}`}
-                      defaultValue={organization.country || ''}
-                      className="bg-surface-subtle"
-                    />
-                  </SettingsField>
-                  <SettingsField id={`settings-phone-${organization.id}`} label="Phone">
-                    <Input
-                      id={`settings-phone-${organization.id}`}
-                      defaultValue={organization.phone || ''}
-                      className="bg-surface-subtle"
-                    />
-                  </SettingsField>
-                </div>
-              </SettingsSection>
-            )}
-
-            {activeSettingsTab === 'members' && (
-              <MembersTab
-                organization={organization}
-                userId={userId}
-                roleLabel={role}
-                canManage={canManage}
-              />
-            )}
-
-            {activeSettingsTab === 'security' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-surface-card p-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">Workspace Active</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Allow members to access this workspace.</p>
-                  </div>
-                  <Switch defaultChecked={Boolean(organization.is_active)} />
-                </div>
-                <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-surface-card p-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">Require Approval For New Joins</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Review incoming requests before access is granted.</p>
-                  </div>
-                  <Switch />
-                </div>
-              </div>
-            )}
-
-            {activeSettingsTab === 'domain' && hasSubdomainAddon && <DomainTab organization={organization} />}
-
-            {activeSettingsTab === 'emails' && hasEmailTemplateAddon && <EmailTemplatesTab organization={organization} />}
-
-            {activeSettingsTab === 'oauth' && hasOauthAddon && <OAuthTab organization={organization} />}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-border bg-surface-subtle p-4">
-            <Button variant="ghost" onClick={() => setSettingsOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => { toast.success('Settings updated.'); setSettingsOpen(false) }}>
-              Save Changes
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-        </>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </>
   )

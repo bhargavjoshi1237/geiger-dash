@@ -30,7 +30,7 @@ export const AREAS = [
     label: "Publish, sell and deliver",
     headline: "Ship it to the people it's for",
     description:
-      "Sell tickets and run the door with Events, publish content through an API with Content, hand over approved media with Assets, and put a gateway in front of your APIs with Pods, all on one Geiger account.",
+      "Sell tickets and run the door with Events, publish content through an API with Content, and hand over approved media with Assets, all on one Geiger account.",
   },
 ];
 

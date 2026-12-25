@@ -11,7 +11,7 @@ import { BEAT } from "@/components/film/timeline";
 // Finale: the whole film has been grey; here each app's mark lights up in its own colour, then the lockup and the end card.
 
 // The apps the film can show as live today, in the landing page's hue order.
-const APPS = ["events", "notes", "forms", "content", "grey", "comms", "flow", "assets", "pods", "property"].map((id) => SUITE_APP_BY_ID[id]);
+const APPS = ["events", "notes", "forms", "content", "grey", "comms", "flow", "assets", "property"].map((id) => SUITE_APP_BY_ID[id]);
 
 const TILE = 132;
 const GAP = 36;

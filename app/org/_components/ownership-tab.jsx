@@ -87,7 +87,7 @@ export function OwnershipTab({ organization, userId, planName = '', onDone }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="divide-y divide-border">
       <SettingsSection
         title="Transfer ownership"
         description="The new owner controls settings, billing and members. You stay in the organization as an Admin."

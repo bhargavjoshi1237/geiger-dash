@@ -10,8 +10,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@geiger/ui";
+import { FallbackProductIcon, PRODUCT_ICONS } from "@/lib/pricing/product-icons";
 import { cn } from "@/lib/utils";
-import { formatDate, launchHref, productMeta, projectAvatarColor } from "./constants";
+import { formatDate, launchHref, PROJECT_BADGE_CLASS } from "./constants";
 import { productLocked, useEntitlements } from "./entitlements";
 import { ProjectActions } from "./project-actions";
 
@@ -28,7 +29,6 @@ const MORE_CLASS =
   "inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border py-[5px] pl-2 pr-1.5 text-[13px] text-text-secondary";
 
 function ProjectIdentity({ project, name }) {
-  const color = projectAvatarColor(project.projectId || project.id);
   const count = project.products?.length || 0;
 
   return (
@@ -36,7 +36,7 @@ function ProjectIdentity({ project, name }) {
       <span
         className={cn(
           "relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-sm font-semibold",
-          project.avatarUrl ? "border-border bg-surface-subtle" : cn(color.bg, color.border, color.text),
+          project.avatarUrl ? "border-border bg-surface-subtle" : cn("border-border", PROJECT_BADGE_CLASS),
         )}
       >
         {project.avatarUrl ? (
@@ -55,28 +55,20 @@ function ProjectIdentity({ project, name }) {
   );
 }
 
-// Pill icon + label, shared by the strip and the overflow menu; `accent` warms the icon to the product colour on hover.
-function PillBody({ product, locked, accent = true }) {
-  const meta = productMeta(product.id);
-  const Icon = locked ? Lock : meta.Icon;
-  const iconHover = accent ? meta.hover : "group-hover/row:text-foreground group-focus-visible/row:text-foreground";
+// Pill icon + label, shared by the strip and the overflow menu; both brighten together on hover.
+function PillBody({ product, locked }) {
+  const Icon = locked ? Lock : PRODUCT_ICONS[product.id] || FallbackProductIcon;
+  const hover = !locked && "group-hover/row:text-foreground group-focus-visible/row:text-foreground";
 
   return (
     <>
-      <Icon className={cn("size-4 shrink-0 text-text-tertiary transition-colors", !locked && iconHover)} />
-      <span
-        className={cn(
-          "whitespace-nowrap text-[13px] text-text-secondary transition-colors",
-          !locked && "group-hover/row:text-foreground group-focus-visible/row:text-foreground",
-        )}
-      >
-        {product.name}
-      </span>
+      <Icon className={cn("size-4 shrink-0 text-text-tertiary transition-colors", hover)} />
+      <span className={cn("whitespace-nowrap text-[13px] text-text-secondary transition-colors", hover)}>{product.name}</span>
     </>
   );
 }
 
-// Quiet launch pill: dim monochrome at rest, warming to the product's accent on hover.
+// Quiet launch pill: monochrome, dim at rest and brighter on hover.
 function ProductPill({ product, locked }) {
   if (locked) {
     return (
@@ -94,7 +86,7 @@ function ProductPill({ product, locked }) {
   );
 }
 
-// Overflow entry: the same pill on the row's card surface, but hover stays neutral instead of taking the product colour.
+// Overflow entry: the same pill on the row's card surface.
 const MENU_PILL_CLASS = cn(PILL_CLASS, "flex focus:bg-surface-hover");
 
 function OverflowItem({ product, locked }) {
@@ -109,7 +101,7 @@ function OverflowItem({ product, locked }) {
   return (
     <DropdownMenuItem asChild className={cn(MENU_PILL_CLASS, "group/row")}>
       <a href={launchHref(product)}>
-        <PillBody product={product} accent={false} />
+        <PillBody product={product} />
       </a>
     </DropdownMenuItem>
   );

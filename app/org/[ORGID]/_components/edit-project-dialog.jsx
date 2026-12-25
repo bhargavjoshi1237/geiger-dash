@@ -2,10 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
-import { Button, Dialog, DialogContent, ExpandableSearch, Input, Label } from "@geiger/ui";
+import { Button, Dialog, DialogContent, Input, Label } from "@geiger/ui";
 import { updateProjectAction } from "../actions";
-import { CompactDialogHeader, PROJECT_DIALOG_CONTENT_CLASS, ProductPickerFooter } from "./dialog-parts";
-import { ProductPickerEmpty, ProductToggleRow } from "./product-picker";
+import {
+  PROJECT_DIALOG_CONTENT_CLASS,
+  ProjectDialogFooter,
+  ProjectDialogHeader,
+  keepOpenWhileSearching,
+} from "./dialog-parts";
+import { ProductPicker } from "./product-picker";
 import { ProjectAvatarField } from "./project-avatar-field";
 import { useProductPicker } from "./use-product-picker";
 
@@ -27,63 +32,38 @@ function EditProjectForm({ project, name, organizationId, onClose }) {
         <input key={id} type="hidden" name="products" value={id} />
       ))}
 
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
-        <div className="flex items-center gap-4">
-          <ProjectAvatarField
-            project={project}
-            organizationId={organizationId}
-            fallbackLabel={(title || name || "P")[0].toUpperCase()}
-          />
-          <div className="min-w-0 flex-1 space-y-2">
-            <Label htmlFor={`edit-title-${project.id}`} className="text-xs font-medium text-muted-foreground">
-              Project name
-            </Label>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div className="space-y-2">
+          <Label htmlFor={`edit-title-${project.id}`} className="text-xs font-medium text-muted-foreground">
+            Name and logo
+          </Label>
+          <div className="flex items-center gap-3">
+            <ProjectAvatarField
+              project={project}
+              organizationId={organizationId}
+              fallbackLabel={(title || name || "P")[0].toUpperCase()}
+            />
             <Input
               id={`edit-title-${project.id}`}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Q3 Marketing"
-              autoFocus
               className="bg-surface-card"
             />
-            <p className="text-xs text-foreground/50">Click the avatar to upload a custom image.</p>
           </div>
         </div>
 
-        <div className="space-y-3">
-          <div className="flex h-9 items-center justify-between gap-2">
-            <Label className="text-xs font-medium text-muted-foreground">Products</Label>
-            <ExpandableSearch
-              value={picker.search}
-              onChange={picker.setSearch}
-              placeholder="Search products"
-              label="Search products"
-              className="-mr-1"
-              inputClassName="focus-visible:border-input focus-visible:ring-0"
-            />
-          </div>
-          <div className="-mx-1 space-y-1.5">
-            {picker.filteredProducts.map((product) => (
-              <ProductToggleRow
-                key={product.id}
-                product={product}
-                state={picker.stateOf(product)}
-                onToggle={() => picker.toggle(product.id)}
-              />
-            ))}
-            {picker.filteredProducts.length === 0 && <ProductPickerEmpty query={picker.search} />}
-          </div>
-        </div>
+        <ProductPicker picker={picker} />
       </div>
 
-      <ProductPickerFooter count={picker.selected.length}>
+      <ProjectDialogFooter note={picker.selected.length === 0 ? "Select at least one product." : null}>
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button type="submit" disabled={submitting || picker.selected.length === 0}>
-          {submitting ? "Saving…" : "Save Changes"}
+          {submitting ? "Saving…" : "Save changes"}
         </Button>
-      </ProductPickerFooter>
+      </ProjectDialogFooter>
     </form>
   );
 }
@@ -91,8 +71,16 @@ function EditProjectForm({ project, name, organizationId, onClose }) {
 export function EditProjectDialog({ project, name, organizationId, open, onOpenChange }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={PROJECT_DIALOG_CONTENT_CLASS}>
-        <CompactDialogHeader icon={Pencil} title="Edit project" />
+      <DialogContent
+        className={PROJECT_DIALOG_CONTENT_CLASS}
+        onEscapeKeyDown={keepOpenWhileSearching}
+        // Start in the name field; the default target is the logo button.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          document.getElementById(`edit-title-${project.id}`)?.focus();
+        }}
+      >
+        <ProjectDialogHeader icon={Pencil} title="Edit project" />
         {/* Keyed by open state so each open starts from the project's current values. */}
         <EditProjectForm
           key={open ? project.id : undefined}

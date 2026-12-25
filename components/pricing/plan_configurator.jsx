@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowDown, ArrowRight, Check, Loader2, Minus, Plus, Sparkles } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { ArrowDown, ArrowRight, Check, FolderKanban, LayoutGrid, Loader2, Minus, Plus, Users, Wrench } from "lucide-react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { StripeLogo } from "@/components/pricing/stripe_logo";
 import { cn } from "@/lib/utils";
 import {
   Button,
@@ -16,7 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@geiger/ui";
-import { createPricing, metricConfig, products as CATALOG } from "@/lib/pricing/plans";
+import { needsTrialApps } from "@/lib/billing/entitlements";
+import { INCLUDED_PRODUCT_IDS, createPricing, metricConfig, products as CATALOG } from "@/lib/pricing/plans";
 // The catalog is icon-free so the server can import it; icons live beside it.
 import { PRODUCT_ICONS, FallbackProductIcon } from "@/lib/pricing/product-icons";
 import { AVAILABLE_PRODUCT_APPS } from "@/lib/org/product-apps";
@@ -24,31 +26,31 @@ import { createCheckoutAction } from "@/app/pricing/actions";
 import { TrialDialog } from "@/components/pricing/trial_dialog";
 import { trackCheckoutStarted } from "@/lib/analytics/funnel";
 
-// Main apps and tools are the app allowance categories; Notes (cherry) is always included and shows among the tools.
+// Main apps and tools are the app allowance categories; Notes comes with every plan, so it isn't picked.
 const APP_GROUPS = [
-  { id: "core", name: "Main Apps", blurb: "Run a Whole Area of Work", unit: "Main Apps", extra: ["Extra Main App", "Extra Main Apps"] },
-  { id: "addon", name: "Tools", blurb: "Smaller Apps That Work Alongside Them", unit: "Tools", extra: ["Extra Tool", "Extra Tools"] },
+  { id: "core", name: "Main apps", extra: ["extra main app", "extra main apps"] },
+  { id: "addon", name: "Tools", extra: ["extra tool", "extra tools"] },
 ];
 const EXTRA_CATEGORIES = ["security", "domains", "email"];
-const APP_IDS = new Set(CATALOG.filter((p) => APP_GROUPS.some((g) => g.id === p.category)).map((p) => p.id));
+const inGroup = (group) => (p) => p.category === group.id && !p.retired;
+const APP_IDS = new Set(CATALOG.filter((p) => APP_GROUPS.some((g) => inGroup(g)(p))).map((p) => p.id));
 const EXTRA_IDS = new Set(CATALOG.filter((p) => EXTRA_CATEGORIES.includes(p.category)).map((p) => p.id));
-// Retired apps are left out so a plan never auto-fills a slot with one the picker hides.
-const AVAILABLE_APP_IDS = new Set(AVAILABLE_PRODUCT_APPS.filter((app) => !app.retired).map((app) => app.id));
+const AVAILABLE_APP_IDS = new Set(AVAILABLE_PRODUCT_APPS.map((app) => app.id));
 const METRIC_MAX = Object.fromEntries(metricConfig.map((m) => [m.id, m.max]));
 const METRIC_STEP = Object.fromEntries(metricConfig.map((m) => [m.id, m.step]));
 
 const TEAM = [
-  { id: "projects", label: "Active Projects", help: "Projects running at the same time under seleted organization.", allowance: "projectAllowance", rate: "project", cost: "projectCost" },
-  { id: "seats", label: "People", help: "Everyone who signs in to your workspace.", allowance: "seatAllowance", rate: "collaborator", cost: "seatCost" },
+  { id: "projects", label: "Active projects", allowance: "projectAllowance", rate: "project", cost: "projectCost" },
+  { id: "seats", label: "People", allowance: "seatAllowance", rate: "collaborator", cost: "seatCost" },
 ];
 
 // Light/Medium/Heavy add a fixed amount on top of what the plan (or the org) already has; pricing.usageSteps holds the Medium and Heavy amounts.
 const USAGE_LEVELS = ["Light", "Medium", "Heavy"];
 const USAGE_ROWS = [
-  { id: "storage", label: "Storage", help: "Files across every app. Transfer is included at 5× storage.", allowance: "storageAllowance", cost: "storageCost" },
-  { id: "aiCredits", label: "AI Credits", help: "Shared by AI features in every app.", allowance: "aiAllowance", cost: "aiCost" },
-  { id: "emails", label: "Emails Sent", help: "One monthly pool for every app that sends email.", allowance: "emailAllowance", cost: "emailCost" },
-  { id: "edgeData", label: "Edge Delivery", help: "Serve files from 119 locations worldwide.", allowance: null, cost: "edgeDataCost" },
+  { id: "storage", label: "Storage", allowance: "storageAllowance", cost: "storageCost" },
+  { id: "aiCredits", label: "AI credits", allowance: "aiAllowance", cost: "aiCost" },
+  { id: "emails", label: "Emails", allowance: "emailAllowance", cost: "emailCost" },
+  { id: "edgeData", label: "CDN delivery", allowance: null, cost: "edgeDataCost" },
 ];
 const LIGHT_USAGE = { storage: 0, aiCredits: 0, emails: 0, edgeData: 0 };
 
@@ -82,7 +84,7 @@ function configForEntitlements(entitlements, plans) {
 // Fills each app group to exactly the plan's allowance: owned apps, then current picks, then launched apps in catalog order.
 function appsForPlan(plan, current, owned) {
   return APP_GROUPS.flatMap((group) => {
-    const groupIds = CATALOG.filter((p) => p.category === group.id).map((p) => p.id);
+    const groupIds = CATALOG.filter(inGroup(group)).map((p) => p.id);
     const ownedInGroup = owned.filter((id) => groupIds.includes(id));
     const candidates = new Set([
       ...ownedInGroup,
@@ -109,7 +111,7 @@ function plural(count, one, many) {
 function usageAmount(id, value) {
   if (id === "aiCredits") return wholeNumber.format(value);
   if (id === "emails") return value ? `${compact.format(value / 1000)}k` : "None";
-  if (id === "edgeData" && !value) return "Off";
+  if (id === "edgeData" && !value) return "None";
   return value >= 1000 ? `${compact.format(value / 1000)} TB` : `${wholeNumber.format(value)} GB`;
 }
 
@@ -122,44 +124,57 @@ function usageMetric(preset, plan, owned, level) {
   return Math.max(usageIncluded(preset, plan), owned?.[preset.id] ?? 0) + preset.add[level];
 }
 
-// The suite's skewed "counter click" mark.
-function Tick({ className }) {
+function SectionHeading({ title, hint }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn("inline-block h-3 w-1 shrink-0 rounded-[1px]", className)}
-      style={{ transform: "skewX(-30deg)" }}
-    />
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {hint ? <p className="text-[13px] tabular-nums text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }
 
-// One tick per allowance slot, solid when used; ticks past the divider are paid extras.
-function AllowanceMeter({ used, allowance }) {
-  const slots = Math.max(allowance, used);
-  if (!slots) return null;
+// Cells split by hairlines: the gap shows the panel's border colour through.
+const PANEL = "grid gap-px overflow-hidden rounded-xl border border-border bg-border";
+const CELL = "bg-background transition-colors focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+// Drawn, not a real input: the whole cell around it is the control.
+function CheckMark({ on, locked }) {
   return (
-    <span className="flex items-center gap-1" aria-hidden="true">
-      {Array.from({ length: slots }, (_, index) => (
-        <Fragment key={index}>
-          {index === allowance && allowance > 0 ? (
-            <span className="mx-1.5 h-3 w-px bg-border-strong" style={{ transform: "skewX(-30deg)" }} />
-          ) : null}
-          <Tick className={index < used ? "bg-foreground" : "border border-border-strong"} />
-        </Fragment>
-      ))}
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+        !on && "border-border-strong",
+        on && (locked ? "border-transparent bg-surface-strong text-muted-foreground" : "border-primary bg-primary text-primary-foreground"),
+      )}
+    >
+      {on ? <Check className="size-3" /> : null}
     </span>
   );
 }
 
-function SectionHeading({ step, title, hint }) {
+// One product in a panel: icon, name and what it does, its price when it costs extra, and a check when it's on.
+function ProductCell({ product, on, locked, soon = false, price, note, onToggle }) {
+  const Icon = PRODUCT_ICONS[product.id] ?? FallbackProductIcon;
   return (
-    <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <h2 className="flex items-baseline gap-2.5 text-[15px] font-semibold">
-        <span className="font-mono text-xs font-normal text-muted-foreground">0{step}</span>
-        {title}
-      </h2>
-      {hint ? <p className="text-[13px] text-muted-foreground">{hint}</p> : null}
-    </div>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      disabled={locked || soon}
+      title={locked ? `${product.name} is in your plan` : undefined}
+      onClick={onToggle}
+      className={cn(CELL, "flex min-w-0 items-center gap-3 px-4 py-3 text-left enabled:hover:bg-surface-hover", soon && "text-muted-foreground")}
+    >
+      <Icon className={cn("size-4 shrink-0", on ? "text-foreground" : "text-muted-foreground")} strokeWidth={1.75} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{product.shortName ?? product.name}</span>
+        <span className="block truncate text-xs leading-5 text-muted-foreground">{product.blurb}</span>
+      </span>
+      {price ? <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">{price}</span> : null}
+      {note ? <span className="shrink-0 text-[13px] text-muted-foreground">{note}</span> : null}
+      {soon ? null : <CheckMark on={on} locked={locked} />}
+    </button>
   );
 }
 
@@ -204,7 +219,7 @@ export function PlanConfigurator({
 }) {
   const router = useRouter();
   const pricing = useMemo(() => createPricing(pricingConfig, pricingVersionId), [pricingConfig, pricingVersionId]);
-  const { plans, products, productCategories, usageRates, usageSteps, yearlyMultiplier, trialDays, page, computeEstimate, getPlan, getPlanRank } = pricing;
+  const { plans, products, productCategories, usageRates, usageSteps, yearlyMultiplier, trialDays, page, computeEstimate, getPlan, getPlanRank, includedApps } = pricing;
   const usagePresets = useMemo(() => USAGE_ROWS.map((row) => ({ ...row, add: [0, ...usageSteps[row.id]] })), [usageSteps]);
   const categoryRates = useMemo(() => Object.fromEntries(productCategories.map((c) => [c.id, c.rate])), [productCategories]);
   const monthsFree = 12 - yearlyMultiplier;
@@ -288,7 +303,7 @@ export function PlanConfigurator({
   }, [plan, ownedMetrics, team, usage, usagePresets]);
 
   const selectedProducts = useMemo(
-    () => Array.from(new Set([...ownedProducts, ...apps, ...extras, "notes"])),
+    () => Array.from(new Set([...ownedProducts, ...apps, ...extras, ...INCLUDED_PRODUCT_IDS])),
     [ownedProducts, apps, extras],
   );
 
@@ -312,10 +327,8 @@ export function PlanConfigurator({
       const cost = estimate.productCosts[group.id];
       if (cost) push(plural(cost.billable, ...group.extra), cost.cost);
     }
-    const cherry = estimate.productCosts.cherry;
-    if (cherry) push(plural(cherry.billable, "Extra App", "Extra Apps"), cherry.cost);
-    push(plural(metrics.projects - plan.projectAllowance, "Extra Project", "Extra Projects"), estimate.projectCost);
-    push(plural(metrics.seats - plan.seatAllowance, "Extra Person", "Extra People"), estimate.seatCost);
+    push(plural(metrics.projects - plan.projectAllowance, "extra project", "extra projects"), estimate.projectCost);
+    push(plural(metrics.seats - plan.seatAllowance, "extra person", "extra people"), estimate.seatCost);
     for (const preset of usagePresets) {
       const included = usageIncluded(preset, plan);
       const amount = usageAmount(preset.id, metrics[preset.id] - included);
@@ -367,13 +380,13 @@ export function PlanConfigurator({
       } else if (result?.error === "invalid_org") {
         toast.error("You don't have access to that organization.");
       } else if (result?.error === "stripe_unconfigured") {
-        toast.error("Payments aren't enabled yet — add your Stripe keys to finish setup.");
+        toast.error("Payments aren't set up yet, so checkout is unavailable.");
       } else if (result?.error === "amount_too_low") {
         toast.error("That total is below the minimum charge amount.");
       } else if (result?.error === "no_change") {
         toast.error("There's nothing new to purchase for this configuration.");
       } else if (result?.error === "downgrade_blocked") {
-        toast.error("Downgrading a plan or removing owned products isn't allowed.");
+        toast.error("You can't remove what your plan already includes. To move to a smaller plan, cancel the current one first.");
       } else {
         toast.error("Couldn't start checkout. Please try again.");
       }
@@ -398,27 +411,26 @@ export function PlanConfigurator({
   }
 
   // A trial that started without apps can still choose them, whoever opens this page.
-  const trialNeedsApps = isTrial && !entitlements.unlockedProducts.length;
+  const trialNeedsApps = needsTrialApps(entitlements);
   const showTrial = page.showTrial && !hasSubscription && !isTrial && (!isAuthed || canStartTrial);
   const ctaLabel = hasSubscription
     ? noChange
-      ? "No Balance Change"
-      : `Upgrade · pay ${money(dueToday)} today`
+      ? "No changes to pay for"
+      : `Upgrade for ${money(dueToday)}`
     : "Continue to checkout";
   const summary = hasSubscription
     ? `Due today ${money(dueToday)}`
     : lines.length
       ? `${plan.name} + ${plural(lines.length, "extra", "extras")}`
-      : `${plan.name}, nothing extra`;
+      : `${plan.name} plan`;
 
   return (
     <>
       <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
         <div className="max-w-[680px]">
-          <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{page.plansEyebrow}</p>
           <h2
             id="plans-heading"
-            className="mt-3 text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] [font-family:var(--font-display)]"
+            className="text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] [font-family:var(--font-display)]"
           >
             {page.plansHeading}
           </h2>
@@ -433,249 +445,108 @@ export function PlanConfigurator({
         <div className="min-w-0">
           <div className="rounded-2xl border border-border bg-surface-subtle">
             <section className="border-b border-border p-5 sm:p-6" aria-label="Plan">
-              <SectionHeading step={1} title="Plan" hint="Upgrade any time - Only bill the difference." />
-              <div className="grid gap-2 sm:grid-cols-3">
+              <SectionHeading title="Plan" hint={hasSubscription ? "Upgrades only charge the difference" : null} />
+              <div role="radiogroup" aria-label="Plan" className="grid gap-3 sm:grid-cols-3">
                 {plans.map((p) => {
                   const selected = p.id === plan.id;
                   const downgrade = isDowngrade(p);
-                  const badge = isCurrent(p)
-                    ? entitlements.isTrial ? "On trial" : "Current plan"
-                    : p.featured ? "Most popular" : null;
+                  const badge = isCurrent(p) ? (isTrial ? "On trial" : "Current") : p.featured && !hasSubscription ? "Most popular" : null;
+                  const limits = [
+                    { icon: LayoutGrid, value: includedApps(p, "core"), one: "app", many: "apps" },
+                    { icon: Wrench, value: includedApps(p, "addon"), one: "tool", many: "tools" },
+                    { icon: FolderKanban, value: p.projectAllowance, one: "project", many: "projects" },
+                    { icon: Users, value: p.seatAllowance, one: "person", many: "people" },
+                  ];
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      aria-pressed={selected}
+                      role="radio"
+                      aria-checked={selected}
                       disabled={downgrade}
-                      aria-disabled={downgrade}
-                      title={downgrade ? "Downgrading isn't available - cancel your current plan first." : undefined}
+                      title={downgrade ? "To move to a smaller plan, cancel your current plan first." : undefined}
                       onClick={() => selectPlan(p)}
                       className={cn(
-                        "flex flex-col gap-2.5 rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        selected ? "border-foreground bg-surface-active" : "border-border bg-background hover:border-border-strong",
-                        downgrade && "cursor-not-allowed opacity-45 hover:border-border",
+                        "flex flex-col rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        selected ? "border-foreground bg-background" : "border-border bg-background enabled:hover:border-border-strong",
+                        downgrade && "cursor-not-allowed opacity-50",
                       )}
                     >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "flex size-3.5 items-center justify-center rounded-full border",
-                              selected ? "border-foreground" : "border-border-strong",
-                            )}
-                          >
-                            {selected ? <span className="size-1.5 rounded-full bg-foreground" /> : null}
-                          </span>
-                          <span className="text-[15px] font-semibold">{p.name}</span>
-                        </span>
-                        {badge ? (
-                          <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground">{badge}</span>
-                        ) : null}
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-semibold">{p.name}</span>
+                        {badge ? <span className="text-xs text-muted-foreground">{badge}</span> : null}
                       </span>
-                      <span className="flex items-baseline gap-1">
-                        <span className="text-[30px] font-semibold leading-none tracking-[-0.03em] [font-family:var(--font-display)]">
+                      <span className="mt-2 flex items-baseline gap-1">
+                        <span className="text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums [font-family:var(--font-display)]">
                           {money(p.price * multiplier)}
                         </span>
                         <span className="text-[13px] text-muted-foreground">{per}</span>
                       </span>
-                      <span className="text-pretty text-[13px] leading-[19px] text-muted-foreground">{p.tagline}</span>
-                      <span className="border-t border-border pt-2.5 text-xs leading-[17px] text-foreground">
-                        {p.productAllowances.core} Main · {plural(p.productAllowances.addon, "Tool", "Tools")} ·{" "}
-                        {plural(p.projectAllowance, "Project", "Projects")} · {p.seatAllowance} People
+                      <span className="@container mt-4 border-t border-border pt-3 text-[13px]">
+                        <span className="grid gap-2 @[11rem]:grid-cols-2">
+                          {limits.map(({ icon: Icon, value, one, many }) => (
+                            <span key={many} className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                              <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+                              <span className="font-medium tabular-nums">{value}</span>
+                              <span className="text-muted-foreground">{value === 1 ? one : many}</span>
+                            </span>
+                          ))}
+                        </span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {showTrial ? (
-                <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-                  <Sparkles className="size-3.5" />
-                  New to Geiger?
+              {showTrial || trialNeedsApps ? (
+                <p className="mt-4 text-[13px] text-muted-foreground">
+                  {showTrial ? "New to Geiger? " : "Your trial has no apps yet. "}
                   <button
                     type="button"
                     onClick={openTrial}
                     className="rounded-sm font-medium text-foreground underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Try {trialPlan.name} free for {trialDays} days
+                    {showTrial ? `Try ${trialPlan.name} free for ${trialDays} days` : "Choose your trial apps"}
                   </button>
-                  — no card needed.
-                </p>
-              ) : null}
-              {trialNeedsApps ? (
-                <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-                  <Sparkles className="size-3.5" />
-                  Your trial has no apps yet.
-                  <button
-                    type="button"
-                    onClick={openTrial}
-                    className="rounded-sm font-medium text-foreground underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Choose your trial apps
-                  </button>
+                  {showTrial ? ", no card needed." : null}
                 </p>
               ) : null}
             </section>
 
             <section className="border-b border-border p-5 sm:p-6" aria-label="Apps">
-              <SectionHeading step={2} title="Apps" hint="Pick the apps your team uses." />
-              <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-6">
                 {APP_GROUPS.map((group) => {
-                  const allowance = plan.productAllowances[group.id] ?? 0;
                   const rate = categoryRates[group.id];
-                  const chosen = apps.filter((id) => products.some((p) => p.id === id && p.category === group.id));
-                  const used = chosen.length;
+                  const offered = products.filter(inGroup(group));
+                  const chosen = apps.filter((id) => offered.some((p) => p.id === id));
+                  // An app the plan was bought with but no longer sold still takes one of its slots.
+                  const taken = products.filter((p) => p.category === group.id && p.retired && isOwned(p.id)).length;
+                  const free = Math.max(0, (plan.productAllowances[group.id] ?? 0) - taken);
+                  const included = Math.min(free, offered.length);
                   return (
-                    <div key={group.id}>
-                      <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                        <p className="text-sm font-semibold">
-                          {group.name} <span className="font-normal text-muted-foreground">{group.blurb}</span>
-                        </p>
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                          <AllowanceMeter used={used} allowance={allowance} />
-                          <span className="font-medium text-foreground">
-                            {used <= allowance ? `${used} of ${allowance} Included` : `${allowance} Included + ${used - allowance} Extra`}
-                          </span>
-                          <span>Extra {group.unit} ${rate}/mo Each</span>
-                        </div>
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                        {products
-                          .filter((product) => product.showWith === group.id || (product.category === group.id && (!product.retired || isOwned(product.id))))
-                          .map((product) => {
-                            const Icon = PRODUCT_ICONS[product.id] ?? FallbackProductIcon;
-                            const always = product.showWith === group.id;
-                            const on = always || chosen.includes(product.id);
-                            const owned = isOwned(product.id);
-                            const paid = !always && on && chosen.indexOf(product.id) >= allowance;
-                            const tag = always ? "Included" : owned ? "Owned" : paid ? `+$${rate}/mo` : on ? "Included" : "";
-                            return (
-                              <button
-                                key={product.id}
-                                type="button"
-                                aria-pressed={on}
-                                disabled={owned || always}
-                                title={always ? `${product.name} is included on every plan` : owned ? `${product.name} is already on your plan` : undefined}
-                                onClick={() => toggleIn(setApps, product.id)}
-                                className={cn(
-                                  "flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                  on ? "border-foreground bg-surface-active" : "border-border bg-background hover:border-border-strong",
-                                  owned && !always && "cursor-not-allowed",
-                                  always && "cursor-default",
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "flex size-[30px] shrink-0 items-center justify-center rounded-[7px] transition",
-                                    on ? "bg-foreground text-background" : "bg-surface-card text-muted-foreground",
-                                  )}
-                                >
-                                  <Icon className="size-4" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                  <span className="flex items-center justify-between gap-1.5">
-                                    <span className="text-sm font-semibold">{product.name}</span>
-                                    <span className={cn("font-mono text-[11px]", paid ? "text-foreground" : "text-muted-foreground")}>
-                                      {tag}
-                                    </span>
-                                  </span>
-                                  <span className="mt-px block text-xs leading-4 text-muted-foreground">{product.blurb}</span>
-                                </span>
-                              </button>
-                            );
-                          })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="border-b border-border p-5 sm:p-6" aria-label="Team">
-              <SectionHeading step={3} title="Team" />
-              <div className="grid gap-3 sm:grid-cols-2">
-                {TEAM.map((item) => {
-                  const included = plan[item.allowance];
-                  const minimum = ownedMetrics?.[item.id] ?? 1;
-                  const cost = estimate[item.cost];
-                  return (
-                    <div key={item.id} className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <span className="block text-sm font-semibold">{item.label}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">{item.help}</span>
-                        </div>
-                        <Stepper
-                          label={item.label}
-                          value={team[item.id]}
-                          minimum={minimum}
-                          maximum={Math.max(METRIC_MAX[item.id], minimum)}
-                          step={METRIC_STEP[item.id]}
-                          onChange={(value) => setTeam((current) => ({ ...current, [item.id]: value }))}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-3 border-t border-border pt-2.5 text-xs">
-                        <span className="text-muted-foreground">
-                          {included} Included, Then {money(usageRates[item.rate])}/mo Each
-                        </span>
-                        <span className={cn("font-mono", cost > 0 ? "text-foreground" : "text-muted-foreground")}>
-                          {cost > 0 ? `+${money(cost * multiplier)}${per}` : "Included"}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="border-b border-border p-5 sm:p-6" aria-label="Usage">
-              <SectionHeading
-                step={4}
-                title="Usage"
-                hint={hasSubscription ? "Light keeps what you have today. Prices are per month." : "Light is what your plan includes. Prices are per month."}
-              />
-              <div className="-mt-2.5">
-                {usagePresets.map((preset, index) => {
-                  const included = usageIncluded(preset, plan);
-                  return (
-                    <div
-                      key={preset.id}
-                      className={cn(
-                        "grid gap-3 py-3.5 md:grid-cols-[minmax(0,1fr)_384px] md:items-center md:gap-6",
-                        index > 0 && "border-t border-border",
-                      )}
-                    >
-                      <div>
-                        <span className="block text-sm font-semibold">{preset.label}</span>
-                        <span className="mt-0.5 block text-xs leading-[17px] text-muted-foreground">{preset.help}</span>
-                      </div>
-                      <div role="radiogroup" aria-label={preset.label} className="grid grid-cols-3 gap-1 rounded-[10px] border border-border bg-background p-1">
-                        {USAGE_LEVELS.map((levelName, level) => {
-                          const value = usageMetric(preset, plan, ownedMetrics, level);
-                          const cost = computeEstimate({ planId: plan.id, metrics: { ...metrics, [preset.id]: value } })[preset.cost];
-                          const selected = usage[preset.id] === level;
+                    <div key={group.id} role="group" aria-label={group.name}>
+                      <SectionHeading
+                        title={group.name}
+                        hint={
+                          offered.every((p) => isOwned(p.id))
+                            ? "All in your plan"
+                            : included === offered.length
+                              ? "All included"
+                              : `${included} included, then ${money(rate)}/mo each`
+                        }
+                      />
+                      <div className={cn(PANEL, "sm:grid-cols-3")}>
+                        {offered.map((product) => {
+                          const on = chosen.includes(product.id);
+                          const locked = isOwned(product.id);
                           return (
-                            <button
-                              key={levelName}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              onClick={() => setUsage((current) => ({ ...current, [preset.id]: level }))}
-                              className={cn(
-                                "flex flex-col items-start gap-[3px] rounded-[7px] border px-2.5 py-[7px] text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                selected ? "border-border-strong bg-surface-hover" : "border-transparent hover:bg-surface-hover/60",
-                              )}
-                            >
-                              <span className={cn("text-[11px] font-medium", selected ? "text-foreground" : "text-muted-foreground")}>
-                                {levelName}
-                              </span>
-                              <span className="flex w-full flex-wrap items-baseline justify-between gap-x-1.5">
-                                <span className="text-[13px] font-semibold">{usageAmount(preset.id, value)}</span>
-                                <span className="font-mono text-[11px] text-muted-foreground">
-                                  {cost > 0 ? `+${money(cost)}` : included > 0 ? "Included" : "$0"}
-                                </span>
-                              </span>
-                            </button>
+                            <ProductCell
+                              key={product.id}
+                              product={product}
+                              on={on}
+                              locked={locked}
+                              price={on && !locked && chosen.indexOf(product.id) >= free ? `+${money(rate)}` : null}
+                              onToggle={() => toggleIn(setApps, product.id)}
+                            />
                           );
                         })}
                       </div>
@@ -685,54 +556,98 @@ export function PlanConfigurator({
               </div>
             </section>
 
-            <section className="p-5 sm:p-6" aria-label="Extras">
-              <SectionHeading step={5} title="Extras" hint="Optional. Not included in any plan." />
-              <div className="grid gap-2 sm:grid-cols-2">
-                {extraProducts.map((product) => {
-                  const Icon = PRODUCT_ICONS[product.id] ?? FallbackProductIcon;
-                  const owned = isOwned(product.id);
-                  const soon = Boolean(product.comingSoon) && !owned;
-                  const on = owned || extras.includes(product.id);
-                  const price = product.price ?? categoryRates[product.category];
+            <section className="border-b border-border p-5 sm:p-6" aria-label="Team">
+              <SectionHeading title="Team" />
+              <div className={cn(PANEL, "sm:grid-cols-2")}>
+                {TEAM.map((item) => {
+                  const minimum = ownedMetrics?.[item.id] ?? 1;
                   return (
-                    <button
+                    <div key={item.id} className="flex items-center justify-between gap-3 bg-background px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{item.label}</p>
+                        <p className="text-xs leading-5 tabular-nums text-muted-foreground">
+                          {plan[item.allowance]} included, then {money(usageRates[item.rate])}/mo each
+                        </p>
+                      </div>
+                      <Stepper
+                        label={item.label}
+                        value={team[item.id]}
+                        minimum={minimum}
+                        maximum={Math.max(METRIC_MAX[item.id], minimum)}
+                        step={METRIC_STEP[item.id]}
+                        onChange={(value) => setTeam((current) => ({ ...current, [item.id]: value }))}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="border-b border-border p-5 sm:p-6" aria-label="Usage">
+              <SectionHeading title="Usage" hint={hasSubscription ? "Light keeps what you have today" : "Light is what your plan includes"} />
+              <div className="overflow-hidden rounded-xl border border-border bg-background">
+                <div aria-hidden="true" className="grid grid-cols-3 border-b border-border text-xs text-muted-foreground sm:grid-cols-4">
+                  <span className="hidden sm:block" />
+                  {USAGE_LEVELS.map((levelName) => (
+                    <span key={levelName} className="px-4 py-2">
+                      {levelName}
+                    </span>
+                  ))}
+                </div>
+                <div className="divide-y divide-border">
+                  {usagePresets.map((preset) => (
+                    <div key={preset.id} role="radiogroup" aria-label={preset.label} className="grid grid-cols-3 items-stretch sm:grid-cols-4">
+                      <span className="col-span-3 px-4 pt-3 text-sm font-medium sm:col-span-1 sm:self-center sm:py-3">{preset.label}</span>
+                      {USAGE_LEVELS.map((levelName, level) => {
+                        const value = usageMetric(preset, plan, ownedMetrics, level);
+                        const cost = computeEstimate({ planId: plan.id, metrics: { ...metrics, [preset.id]: value } })[preset.cost];
+                        const selected = usage[preset.id] === level;
+                        return (
+                          <button
+                            key={levelName}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            aria-label={`${levelName}: ${usageAmount(preset.id, value)}${cost > 0 ? `, ${money(cost)} a month` : ""}`}
+                            onClick={() => setUsage((current) => ({ ...current, [preset.id]: level }))}
+                            className={cn(CELL, "flex items-center gap-2 px-4 py-3 text-left text-[13px] tabular-nums", selected ? "text-foreground" : "text-muted-foreground hover:bg-surface-hover")}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn("flex size-3.5 shrink-0 items-center justify-center rounded-full border", selected ? "border-foreground" : "border-border-strong")}
+                            >
+                              {selected ? <span className="size-1.5 rounded-full bg-foreground" /> : null}
+                            </span>
+                            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                              <span className={cn(selected && "font-medium")}>{usageAmount(preset.id, value)}</span>
+                              {cost > 0 ? <span className="text-xs text-muted-foreground">+{money(cost)}</span> : null}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <section className="p-5 sm:p-6" aria-label="Add-ons">
+              <SectionHeading title="Add-ons" />
+              <div className={PANEL}>
+                {extraProducts.map((product) => {
+                  const locked = isOwned(product.id);
+                  const soon = Boolean(product.comingSoon) && !locked;
+                  return (
+                    <ProductCell
                       key={product.id}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={on}
-                      disabled={owned || soon}
-                      title={owned ? `${product.name} is already on your plan` : soon ? `${product.name} is coming soon` : undefined}
-                      onClick={() => toggleIn(setExtras, product.id)}
-                      className={cn(
-                        "flex items-center gap-3 rounded-[10px] border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        soon
-                          ? "cursor-not-allowed border-dashed border-border bg-background opacity-55"
-                          : on
-                            ? "border-foreground bg-surface-active"
-                            : "border-border bg-background hover:border-border-strong",
-                        owned && "cursor-not-allowed",
-                      )}
-                    >
-                      <span className="flex size-[30px] shrink-0 items-center justify-center rounded-[7px] bg-surface-card text-muted-foreground">
-                        <Icon className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">{product.shortName ?? product.name}</span>
-                        <span className="mt-px block truncate text-xs text-muted-foreground">{product.blurb}</span>
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {owned ? "Owned" : soon ? "Soon" : `$${price}/mo`}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border",
-                          on ? "border-foreground bg-foreground text-background" : "border-border-strong",
-                        )}
-                      >
-                        {on ? <Check className="size-3" /> : null}
-                      </span>
-                    </button>
+                      product={product}
+                      on={locked || extras.includes(product.id)}
+                      locked={locked}
+                      soon={soon}
+                      price={locked || soon ? null : `${money(product.price ?? categoryRates[product.category])}/mo`}
+                      note={locked ? "In your plan" : soon ? "Coming soon" : null}
+                      onToggle={() => toggleIn(setExtras, product.id)}
+                    />
                   );
                 })}
               </div>
@@ -765,60 +680,46 @@ export function PlanConfigurator({
           aria-label="Your total"
         >
           <div className="border-b border-border p-6">
-            <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-              {plan.name} · billed {isYearly ? "yearly" : "monthly"}
+            <p className="text-sm text-muted-foreground">
+              {plan.name} plan, billed {isYearly ? "yearly" : "monthly"}
             </p>
-            <div className="mt-3.5 flex items-baseline gap-1.5">
+            <div className="mt-3 flex items-baseline gap-1.5">
               <RollingNumber
                 value={money(estimate.total * multiplier)}
-                className="text-[56px] font-semibold leading-none tracking-[-0.04em] [font-family:var(--font-display)]"
+                className="text-[52px] font-semibold leading-none tracking-[-0.04em] [font-family:var(--font-display)]"
               />
-              <span className="font-mono text-xs text-muted-foreground">{per}</span>
+              <span className="text-sm text-muted-foreground">{per}</span>
             </div>
-            <p className="mt-2.5 text-xs leading-[18px] text-muted-foreground">
-              {isYearly
-                ? `Yearly is ${yearlyMultiplier}× the monthly price${monthsFreeLabel ? ` — ${monthsFreeLabel} free` : ""}.`
-                : monthsFreeLabel
-                  ? `Switch to yearly and get ${monthsFreeLabel} free.`
-                  : "Switch to yearly to pay once a year."}
-            </p>
+            {monthsFreeLabel ? (
+              <p className="mt-3 text-[13px] text-muted-foreground">
+                {isYearly ? `Includes ${monthsFreeLabel} free` : `Pay yearly and get ${monthsFreeLabel} free`}
+              </p>
+            ) : null}
           </div>
 
-          <div className="flex flex-col gap-2.5 px-6 py-5 text-sm">
-            <dl className="contents">
-              {[{ label: `${plan.name} plan`, value: plan.price }, ...lines].map((line) => (
-                <div key={line.label} className="flex items-baseline justify-between gap-3">
-                  <dt>{line.label}</dt>
-                  <dd className="font-mono text-[13px]">{money(line.value * multiplier)}</dd>
-                </div>
-              ))}
-            </dl>
-            {lines.length === 0 ? <p className="text-xs text-muted-foreground">Nothing extra yet — you&apos;re within the plan.</p> : null}
-          </div>
+          <dl className="flex flex-col gap-2.5 px-6 py-5 text-sm">
+            {[{ label: `${plan.name} plan`, value: plan.price }, ...lines].map((line) => (
+              <div key={line.label} className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">{line.label}</dt>
+                <dd className="tabular-nums">{money(line.value * multiplier)}</dd>
+              </div>
+            ))}
+          </dl>
 
           {hasSubscription ? (
-            <div className="mx-6 mb-4 flex flex-col gap-2 rounded-[10px] border border-border bg-surface-subtle px-3.5 py-3 text-[13px]">
+            <dl className="flex flex-col gap-2.5 border-t border-border px-6 py-5 text-sm">
               {currentMonthlyTotal > 0 ? (
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted-foreground">You already pay</span>
-                  <span className="font-mono">−{money(currentMonthlyTotal * multiplier)}</span>
+                  <dt className="text-muted-foreground">You already pay</dt>
+                  <dd className="tabular-nums">−{money(currentMonthlyTotal * multiplier)}</dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-3 font-semibold">
-                <span>Due today</span>
-                <span className="font-mono">{money(dueToday)}</span>
+                <dt>Due today</dt>
+                <dd className="tabular-nums">{money(dueToday)}</dd>
               </div>
-            </div>
+            </dl>
           ) : null}
-
-          <div className="px-6 pb-5">
-            <p className="text-xs font-semibold">Included with {plan.name}</p>
-            <p className="mt-1 text-xs leading-[18px] text-muted-foreground">
-              {plan.productAllowances.core} Main + {plural(plan.productAllowances.addon, "Tool", "Tools")} + Notes ·{" "}
-              {plural(plan.projectAllowance, "Project", "Projects")} · {plan.seatAllowance} People · {plan.storageAllowance} GB
-              Storage · {wholeNumber.format(plan.aiAllowance)} AI Credits
-            </p>
-          </div>
 
           <div className="border-t border-border p-4">
             {isAuthed && organizations.length > 0 ? (
@@ -860,7 +761,10 @@ export function PlanConfigurator({
                 </>
               )}
             </Button>
-            <p className="mt-2.5 text-center text-[11px] text-muted-foreground">Secure checkout with Stripe.</p>
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+              Secure checkout with
+              <StripeLogo className="h-4 w-auto text-foreground" />
+            </p>
           </div>
         </aside>
       </div>

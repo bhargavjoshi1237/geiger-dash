@@ -32,10 +32,10 @@ const ERRORS = {
 };
 
 // An org already on the free plan reopens with the apps it has, and one on a trial starts from its trial apps.
-const betaAppsFor = (entitlements) => {
-  if (entitlements?.isBeta) return entitlements.unlockedProducts;
-  return entitlements?.isTrial ? entitlements.unlockedProducts.filter((id) => BETA_APPS.some((app) => app.id === id)) : [];
-};
+const betaAppsFor = (entitlements) =>
+  entitlements?.isBeta || entitlements?.isTrial
+    ? entitlements.unlockedProducts.filter((id) => BETA_APPS.some((app) => app.id === id))
+    : [];
 
 // The pricing page's beta strip; "Join" opens an app picker that puts the org on the free plan.
 export function BetaSignup({
@@ -62,9 +62,7 @@ export function BetaSignup({
   const isBeta = Boolean(entitlements?.isBeta);
   const isTrial = Boolean(entitlements?.isTrial);
   const hasPaidPlan = Boolean(entitlements?.hasPaidPlan);
-  // Retired apps show only to an org that already has them.
-  const offeredApps = BETA_APPS.filter((app) => !app.retired || betaAppsFor(entitlements).includes(app.id));
-  const allPicked = apps.length === offeredApps.length;
+  const allPicked = apps.length === BETA_APPS.length;
 
   function openDialog() {
     if (!isAuthed) {
@@ -118,7 +116,7 @@ export function BetaSignup({
     <>
       <div className="mt-6 flex flex-col gap-3 rounded-xl border border-dashed border-border-strong px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <p className="flex flex-col gap-1 text-sm sm:flex-row sm:items-baseline sm:gap-3.5">
-          <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{betaPlan.name}</span>
+          <span className="font-semibold">{betaPlan.name}</span>
           Every app for $0: {projects}, {people}, {storage}, {aiCredits}.
         </p>
         <button
@@ -138,7 +136,7 @@ export function BetaSignup({
               <DialogTitle>Join Geiger for free</DialogTitle>
               <DialogDescription>
                 Pick the apps you want. They&apos;re free, with {projects}, {people}, {storage} and{" "}
-                {aiCredits}.
+                {aiCredits}. Notes is included.
               </DialogDescription>
             </DialogHeader>
 
@@ -175,14 +173,14 @@ export function BetaSignup({
                   <span className="text-sm font-medium">Apps</span>
                   <button
                     type="button"
-                    onClick={() => setApps(allPicked ? [] : offeredApps.map((app) => app.id))}
+                    onClick={() => setApps(allPicked ? [] : BETA_APPS.map((app) => app.id))}
                     className="rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {allPicked ? "Clear all" : "Select all"}
                   </button>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {offeredApps.map((app) => (
+                  {BETA_APPS.map((app) => (
                     <AppChoice key={app.id} app={app} selected={apps.includes(app.id)} onToggle={toggleApp} />
                   ))}
                 </div>
@@ -191,7 +189,7 @@ export function BetaSignup({
 
             <DialogFooter className="items-center sm:justify-between">
               <span className="text-xs text-muted-foreground">
-                {hasPaidPlan ? "" : `${apps.length} of ${offeredApps.length} apps selected`}
+                {hasPaidPlan ? "" : `${apps.length} of ${BETA_APPS.length} apps selected`}
               </span>
               <div className="flex gap-2">
                 <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={joining}>

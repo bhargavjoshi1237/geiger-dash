@@ -103,15 +103,6 @@ export const SUITE_APPS = [
     available: true,
   }),
   app({
-    id: "pods",
-    name: "Pods",
-    hue: "fuchsia",
-    tagline: "Put a gateway in front of every API.",
-    features: ["Routes, keys and usage plans", "WAF and custom domains", "Developer portals with SDKs"],
-    href: "/pods",
-    available: true,
-  }),
-  app({
     id: "property",
     name: "Property",
     hue: "slate",

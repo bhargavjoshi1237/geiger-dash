@@ -7,7 +7,7 @@ import { PaymentHistory } from "@/components/billing/payment-history";
 import { Button, ScreenHeader, SectionCard, cn } from "@geiger/ui";
 import { createClient } from "@/utils/supabase/server";
 import { requireUser } from "@/supabase/user/getUser";
-import { products as PRODUCT_CATALOG } from "@/lib/pricing/plans";
+import { products as PRODUCT_CATALOG, withoutRetiredApps } from "@/lib/pricing/plans";
 import { getPricing, getPricingForVersion } from "@/lib/pricing/queries";
 import { getUserPlan, listPurchases } from "@/lib/billing/store";
 import { derivePlanState } from "@/lib/billing/plan_state";
@@ -348,7 +348,7 @@ export default async function BillingPage() {
             progress={progress}
             date={date}
             price={price}
-            productNames={productNames(planProducts)}
+            productNames={productNames(withoutRetiredApps(planProducts))}
           />
         </div>
 

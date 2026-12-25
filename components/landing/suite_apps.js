@@ -31,7 +31,6 @@ export const SUITE_APPS = [
   app({ id: "comms", name: "Comms", hue: "blue", available: false, tagline: "Talk to your customers.", features: ["Live chat", "Shared inbox", "Help center"] }),
   app({ id: "flow", name: "Flow", hue: "indigo", available: true, href: "/flow", tagline: "Plan the work, then ship it.", features: ["Issues, cycles and triage", "Boards, milestones and goals", "Team chat with calls"] }),
   app({ id: "assets", name: "Assets", hue: "violet", available: true, href: "/assets", tagline: "Organise, approve and deliver media.", features: ["Versioned media library", "Approvals and expiring share links", "Galleries and a storefront"] }),
-  app({ id: "pods", name: "Pods", hue: "fuchsia", available: true, href: "/pods", tagline: "Put a gateway in front of every API.", features: ["Routes, keys and usage plans", "WAF and custom domains", "Developer portals with SDKs"] }),
   app({ id: "property", name: "Property", hue: "slate", available: true, href: "/property", tagline: "Manage rentals from listing to renewal.", features: ["Listings, leases and renewals", "Work orders and inspections", "Accounting and owner portals"] }),
 ];
 

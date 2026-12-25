@@ -5,9 +5,9 @@ import styles from "@/components/features-hub/features_hub.module.css";
 
 // Measured from linear.app/features: row 2 is one tile short, so its 20s loop runs at 42px/s against 32 and 40; apps repeat across rows.
 const ROWS = [
-  { duration: 30, start: "0%", apps: ["events", "notes", "flow", "forms", "campaign", "pods", "grey", "comms"] },
+  { duration: 30, start: "0%", apps: ["events", "notes", "flow", "forms", "campaign", "grey", "comms"] },
   { duration: 20, start: "10%", apps: ["content", "property", "content", "flow", "assets", "notes", "events"] },
-  { duration: 30, start: "5%", apps: ["comms", "campaign", "grey", "pods", "property", "forms", "assets", "notes"] },
+  { duration: 30, start: "5%", apps: ["comms", "campaign", "grey", "property", "forms", "assets", "notes"] },
   { duration: 24, start: "15%", apps: ["assets", "comms", "events", "content", "forms", "comms", "grey", "flow"] },
 ];
 

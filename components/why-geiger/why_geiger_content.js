@@ -3,7 +3,7 @@
 export const PRICES_CHECKED = "17 Oct 2026";
 
 // Apps that serve a sandbox at /<app>/playground.
-export const SANDBOX_APP_IDS = ["flow", "notes", "events", "assets", "campaign", "content", "pods"];
+export const SANDBOX_APP_IDS = ["flow", "notes", "events", "assets", "campaign", "content"];
 
 export const REASONS = [
   { tag: "Cost", title: "One Bill Instead of Seven", body: "bill" },
@@ -25,7 +25,6 @@ export const APP_DETAILS = {
   comms: { does: "Live chat, a shared inbox and a help center", highlights: "On the way" },
   flow: { does: "Issues, cycles, boards, goals, and team chat with calls", highlights: "Fast tracker, planning canvas" },
   assets: { does: "Media library, approvals, licensing and a storefront", highlights: "Approval workflows, galleries" },
-  pods: { does: "An API gateway with keys, usage plans, a CLI and developer portals", highlights: "Portals with generated SDKs" },
   property: { does: "Rentals from listing to renewal, plus full accounting", highlights: "Tenant and owner portals" },
 };
 
@@ -33,7 +32,7 @@ export const AUDIENCES = [
   { title: "Event Organisers", body: "Meetups, clubs and small conferences. Sell tickets and run the door, then collect speakers and email past guests.", apps: ["events", "forms", "campaign"] },
   { title: "Creative Studios", body: "Agencies and product teams of 2 to 15. Think on a shared canvas, plan the work, deliver the files.", apps: ["notes", "flow", "assets"] },
   { title: "Operations Teams", body: "Intake, approvals and tracking for the people who keep a company running.", apps: ["forms", "flow", "grey"] },
-  { title: "Developers and Data Teams", body: "Teams that run APIs, ship content and want AI search over their own knowledge.", apps: ["pods", "grey", "content"] },
+  { title: "Developers and Data Teams", body: "Teams that ship content through an API and want AI search over their own knowledge.", apps: ["grey", "content"] },
 ];
 
 // A 10-person team's typical stack, US list prices, annual billing where offered.
@@ -78,7 +77,7 @@ export const STATS = [
 ];
 
 export const ANSWERS = [
-  { pill: "Yes", tone: "good", question: "Can I Try It Without Signing Up?", answer: "Flow, Notes, Events, Assets, Campaign, Content and Pods each have a sandbox. Nothing you do there is saved." },
+  { pill: "Yes", tone: "good", question: "Can I Try It Without Signing Up?", answer: "Flow, Notes, Events, Assets, Campaign and Content each have a sandbox. Nothing you do there is saved." },
   { pill: "By Plan", tone: "good", question: "Do I Pay for Every App?", answer: "Each plan includes a set of apps. You choose which ones, and add more for a fixed monthly price per app." },
   { pill: "No", tone: "good", question: "Does Geiger Take a Cut of Ticket Sales?", answer: "No. Geiger Events adds no platform fee. Ticket money goes to your own Stripe account, and you pay only Stripe's processing fee." },
   { pill: "Weekly", tone: "good", question: "How Do I Know It's Still Moving?", answer: "Every change is published to the public changelog, written from the actual change." },

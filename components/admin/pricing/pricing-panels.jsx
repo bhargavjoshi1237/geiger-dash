@@ -14,7 +14,6 @@ const LIMITS = [
 const INCLUDED_APPS = [
   ["core", "Main apps"],
   ["addon", "Tools"],
-  ["cherry", "Cherry apps"],
   ["security", "Security"],
   ["domains", "Domains"],
   ["email", "Email"],
@@ -82,7 +81,6 @@ export function PlansPanel({ draft, patch, canEdit }) {
               <TextField id={`${plan.id}-name`} label="Name" value={plan.name} disabled={disabled} onChange={(name) => updatePlan(plan.id, { name })} />
               <NumberField id={`${plan.id}-price`} label="Price per month" prefix="$" value={plan.price} disabled={disabled} onChange={(price) => updatePlan(plan.id, { price })} />
             </div>
-            <TextField id={`${plan.id}-tagline`} label="Tagline" value={plan.tagline} disabled={disabled} onChange={(tagline) => updatePlan(plan.id, { tagline })} />
             <TextField id={`${plan.id}-description`} label="Description" multiline value={plan.description} disabled={disabled} onChange={(description) => updatePlan(plan.id, { description })} />
             <div>
               <p className="mb-2 text-xs font-semibold text-foreground">Included limits</p>
@@ -122,6 +120,9 @@ export function PlansPanel({ draft, patch, canEdit }) {
   );
 }
 
+// Retired products and the ones free with every plan have no price to set.
+const isPriced = (product) => !product.retired && !product.alwaysIncluded;
+
 export function AppsPanel({ draft, patch, canEdit }) {
   const updateProduct = (id, changes) =>
     patch((config) => ({ ...config, products: config.products.map((product) => (product.id === id ? { ...product, ...changes } : product)) }));
@@ -131,7 +132,7 @@ export function AppsPanel({ draft, patch, canEdit }) {
 
   return (
     <div className="space-y-4">
-      {draft.productCategories.map((category) => (
+      {draft.productCategories.filter((category) => draft.products.some((product) => product.category === category.id && isPriced(product))).map((category) => (
         <PanelCard key={category.id} title={category.name}>
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
@@ -140,7 +141,7 @@ export function AppsPanel({ draft, patch, canEdit }) {
             </div>
             <ul className="divide-y divide-border rounded-lg border border-border">
               {draft.products
-                .filter((product) => product.category === category.id)
+                .filter((product) => product.category === category.id && isPriced(product))
                 .map((product) => (
                   <li key={product.id} className="grid gap-3 p-3 md:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)_110px_150px] md:items-end">
                     <p className="text-sm font-medium text-foreground md:pb-1.5">{product.name}</p>
@@ -252,7 +253,6 @@ export function PagePanel({ draft, patch, canEdit }) {
 
       <PanelCard title="Plans section">
         <div className="space-y-3">
-          <TextField label="Label" {...field("plansEyebrow")} />
           <TextField label="Heading" {...field("plansHeading")} />
           <TextField label="Description" multiline {...field("plansDescription")} />
         </div>

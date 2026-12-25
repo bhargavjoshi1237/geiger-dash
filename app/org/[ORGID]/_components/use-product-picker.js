@@ -12,28 +12,19 @@ export function useProductPicker({ initialSelected = NO_OWN_IDS, ownProductIds =
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(initialSelected);
 
-  // Retired apps show only when the org's plan or this project already has them.
-  const offeredProducts = useMemo(
+  const selectableProducts = useMemo(
     () =>
       AVAILABLE_PRODUCT_APPS.filter(
-        (p) => !p.retired || !productLocked(entitlements, p.id) || ownProductIds.includes(p.id),
+        (p) => !productLocked(entitlements, p.id) && !productUsedElsewhere(entitlements, p.id, ownProductIds),
       ),
     [entitlements, ownProductIds],
   );
 
-  const selectableProducts = useMemo(
-    () =>
-      offeredProducts.filter(
-        (p) => !productLocked(entitlements, p.id) && !productUsedElsewhere(entitlements, p.id, ownProductIds),
-      ),
-    [offeredProducts, entitlements, ownProductIds],
-  );
-
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return offeredProducts;
-    return offeredProducts.filter((p) => `${p.name} ${p.detail}`.toLowerCase().includes(q));
-  }, [search, offeredProducts]);
+    if (!q) return AVAILABLE_PRODUCT_APPS;
+    return AVAILABLE_PRODUCT_APPS.filter((p) => `${p.name} ${p.detail}`.toLowerCase().includes(q));
+  }, [search]);
 
   const allSelected = selectableProducts.length > 0 && selected.length === selectableProducts.length;
 
@@ -70,6 +61,7 @@ export function useProductPicker({ initialSelected = NO_OWN_IDS, ownProductIds =
     setSearch,
     selected,
     setSelected,
+    offeredProducts: AVAILABLE_PRODUCT_APPS,
     selectableProducts,
     filteredProducts,
     allSelected,

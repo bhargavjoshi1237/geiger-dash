@@ -7,7 +7,7 @@ import { AppMark, Avatar, LINE, Window } from "@/components/product-pages/mock_k
 import { QrGlyph } from "@/components/features-hub/motifs/motif_kit";
 import { ContentStage } from "@/components/product-pages/launch/content_renders";
 import { AssetDetail } from "@/components/product-pages/launch/assets_renders";
-import { TerminalWindow } from "@/components/product-pages/launch/pods_renders";
+import { McpRender } from "@/components/product-pages/ai/grey_renders";
 import { Camera } from "@/components/film/camera";
 import { useFrame } from "@/components/film/clock";
 import { clamp, glide, lerp, progress, swift } from "@/components/film/ease";
@@ -15,7 +15,7 @@ import { Stage } from "@/components/film/film_kit";
 import { ActTitle, Caption, Clock, Count, Fade, Words } from "@/components/film/kinetic";
 import { BAR } from "@/components/film/timeline";
 
-// Act four, Launch: Fight Night 12 sells out in Events, the group walks in at the door, then Content, Assets and Pods on the beat.
+// Act four, Launch: Fight Night 12 sells out in Events, the group walks in at the door, then Content, Assets and Grey on the beat.
 
 const TIERS = [
   { name: "Category 1 — Cageside centre", price: 3974, total: 60, from: 0.93 },
@@ -333,9 +333,9 @@ export function LaunchMontage() {
         <AssetDetail />
       </Beat>
       <Beat
-        app="pods"
-        name="Pods"
-        word="Deploy."
+        app="grey"
+        name="Grey"
+        word="Connect."
         from={BAR * 2}
         to={BAR * 3}
         width={1180}
@@ -345,9 +345,7 @@ export function LaunchMontage() {
           { t: BAR, z: 260, s: 1.2, rx: 10, ry: 9, rz: -1, x: 230, y: -60, blur: 5, fr: 58, fx: 62, fy: 48, ease: (x) => x },
         ]}
       >
-        <Clock at={BAR * 2 - 0.9}>
-          <TerminalWindow typed="pods deploy --api fight-night --stage prod" />
-        </Clock>
+        <McpRender />
       </Beat>
     </>
   );

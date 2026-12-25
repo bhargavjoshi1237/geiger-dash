@@ -1,9 +1,8 @@
-import { AreaHero, AreaPage, AreaSection, CalloutStage, FeatureCell, FeatureGrid, Fit, SplitShowcase, Stage } from "@/components/product-pages/area_kit";
+import { AreaHero, AreaPage, AreaSection, FeatureCell, FeatureGrid, Fit, SplitShowcase, Stage } from "@/components/product-pages/area_kit";
 import { HeroVideo } from "@/components/product-pages/hero_video";
 import { DisplayBoardRender, DoorRender, EventsStage, ReleasesRender, SeatMapRender } from "@/components/product-pages/launch/events_renders";
 import { ContentStage, LocalesRender, WebhooksRender } from "@/components/product-pages/launch/content_renders";
 import { AssetDetail, ShareLinkRender, StorefrontRender } from "@/components/product-pages/launch/assets_renders";
-import { ApiMonitoringStage, GatewayDiagram, PortalRender, TerminalWindow, UsagePlansRender } from "@/components/product-pages/launch/pods_renders";
 import { findArea } from "@/components/product-pages/areas";
 
 const PAGE = findArea("launch");
@@ -15,17 +14,7 @@ const ASSET_STEPS = [
   { title: "Licensing", body: "Rights, territories and renewals for everything you license out" },
 ];
 
-const GATEWAY_LEFT = [
-  { title: "Custom domains", body: "Verify DNS, then add mutual TLS and routing rules" },
-  { title: "Web application firewall", body: "Managed rule sets for SQL injection, known bad inputs and admin paths" },
-];
-
-const GATEWAY_RIGHT = [
-  { title: "Keys and usage plans", body: "A rate, a burst and a quota for every customer key" },
-  { title: "Canary releases", body: "Send a slice of traffic to a new deployment before the rest" },
-];
-
-// /launch: what goes out the door — event pages and tickets, published content, approved media and APIs.
+// /launch: what goes out the door — event pages and tickets, published content and approved media.
 export function LaunchPage() {
   return (
     <AreaPage area={PAGE.id}>
@@ -122,44 +111,6 @@ export function LaunchPage() {
             </Fit>
           </FeatureCell>
         </FeatureGrid>
-      </AreaSection>
-
-      <AreaSection
-        id="apis"
-        title="A gateway in front of every API"
-        lead="Route, protect, meter and document your APIs in one place, then ship changes from the terminal with a plan you can read first."
-        link={{ label: "Geiger Pods", href: "/pods" }}
-      >
-        <Stage title="Watch each stage as it serves traffic" body="Each API keeps its routes, authorizers, CORS, deployments and stages together. Monitoring tracks requests, p50 to p99 latency, 4XX and 5XX errors, cache hits and throttled calls.">
-          <Fit width={1000} height={620}>
-            <ApiMonitoringStage />
-          </Fit>
-        </Stage>
-        <FeatureGrid>
-          <FeatureCell title="Plans that meter every key" body="Usage plans set a rate, a burst and a daily or monthly quota. Keys belong to a customer, and you can rotate them or reset their quota at any time.">
-            <Fit width={460} height={250}>
-              <UsagePlansRender />
-            </Fit>
-          </FeatureCell>
-          <FeatureCell title="A developer portal with SDKs" body="Publish products and pages to a portal that can require sign-in, with SDKs generated for TypeScript, Python, Go, Swift and five more languages.">
-            <Fit width={460} height={270}>
-              <PortalRender />
-            </Fit>
-          </FeatureCell>
-        </FeatureGrid>
-        <Stage title="Ship an API change from your terminal" body="The pods CLI plans and applies changes from a config file, deploys a stage, tails live logs and reads metrics, so an API change moves like any other code.">
-          <Fit width={1180} height={600}>
-            <TerminalWindow typed="pods deploy --api anime-explorer --stage prod" />
-          </Fit>
-        </Stage>
-        <CalloutStage
-          left={GATEWAY_LEFT}
-          right={GATEWAY_RIGHT}
-          title="Every request passes the same checks"
-          body="A call reaches your domain, clears the firewall, is matched to a key and its usage plan, and only then hits the route, on every stage of every API."
-        >
-          <GatewayDiagram />
-        </CalloutStage>
       </AreaSection>
     </AreaPage>
   );

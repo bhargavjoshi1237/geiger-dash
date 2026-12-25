@@ -11,9 +11,8 @@ import { RoadmapRender } from "@/components/product-pages/plan/roadmap_renders";
 import { AiCardRender } from "@/components/product-pages/plan/canvas_renders";
 import { FormatsRender, McpRender } from "@/components/product-pages/ai/grey_renders";
 import { ReleasesRender, SeatMapRender } from "@/components/product-pages/launch/events_renders";
-import { WebhooksRender } from "@/components/product-pages/launch/content_renders";
+import { LocalesRender, WebhooksRender } from "@/components/product-pages/launch/content_renders";
 import { ShareLinkRender } from "@/components/product-pages/launch/assets_renders";
-import { UsagePlansRender } from "@/components/product-pages/launch/pods_renders";
 import { Camera } from "@/components/film/camera";
 import { useFrame } from "@/components/film/clock";
 import { clamp, easeInCubic, glide, lerp, progress, seeded, swift } from "@/components/film/ease";
@@ -131,7 +130,7 @@ export function OpenTeams() {
 }
 OpenTeams.cues = TEAMS.map((_, index) => ({ at: 0.15 + index * (BEAT / 2), sound: "tick" }));
 
-const TOOLS = [CopilotRender, FunnelRender, BoardRender, RoadmapRender, AiCardRender, FormatsRender, McpRender, SeatMapRender, ReleasesRender, WebhooksRender, ShareLinkRender, UsagePlansRender];
+const TOOLS = [CopilotRender, FunnelRender, BoardRender, RoadmapRender, AiCardRender, FormatsRender, McpRender, SeatMapRender, ReleasesRender, WebhooksRender, ShareLinkRender, LocalesRender];
 
 // Where each tool lands in the pile: scattered in depth and angle, but the same on every render.
 const SCATTER = (() => {

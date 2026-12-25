@@ -874,14 +874,9 @@ export function ProfileClient({ profile, billing, workspaces, invites, projectCo
                     <Field label="Current">
                       <div className="flex h-9 items-center gap-2 rounded-md border border-border bg-surface-subtle px-3">
                         <span className="min-w-0 flex-1 truncate text-sm text-foreground">{profile.email}</span>
-                        {profile.emailVerified ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
-                            <ShieldCheck className="size-3.5" />
-                            Verified
-                          </span>
-                        ) : (
+                        {!profile.emailVerified ? (
                           <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400">Unverified</span>
-                        )}
+                        ) : null}
                       </div>
                     </Field>
                     <Field label="New email" htmlFor="newEmail">

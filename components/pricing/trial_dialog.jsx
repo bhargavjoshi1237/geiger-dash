@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@geiger/ui";
 import { AppChoice } from "@/components/pricing/app_choice";
+import { needsTrialApps } from "@/lib/billing/entitlements";
 import { TRIAL_APPS, TRIAL_GROUPS } from "@/lib/billing/trial_apps";
 import { startTrialAction } from "@/app/pricing/trial-actions";
 import { trackTrialStarted } from "@/lib/analytics/funnel";
@@ -35,9 +36,6 @@ const ERRORS = {
   invalid_org: "You don't have access to that organization.",
 };
 
-// A trial with no apps picked unlocks nothing, so it can still choose them.
-const needsApps = (entitlements) => Boolean(entitlements?.isTrial) && !entitlements.unlockedProducts.length;
-
 function countLabel(group, count) {
   return `${count} ${count === 1 ? group.name.toLowerCase() : group.many}`;
 }
@@ -50,7 +48,7 @@ export function TrialDialog({ open, onOpenChange, plan, trialDays, organizations
   const [starting, setStarting] = useState(false);
 
   const entitlements = entitlementsByOrg[orgId] || null;
-  const choosing = needsApps(entitlements);
+  const choosing = needsTrialApps(entitlements);
   const blocked = Boolean(entitlements?.hasPaidPlan) || (Boolean(entitlements?.isTrial) && !choosing);
   const groups = TRIAL_GROUPS.map((group) => {
     const options = TRIAL_APPS.filter((app) => app.group === group.id);

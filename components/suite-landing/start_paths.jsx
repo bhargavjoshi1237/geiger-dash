@@ -8,7 +8,7 @@ const PATHS = [
   { page: "event-organisers", audience: "Event organisers", body: "Meetups, clubs and small conferences that sell tickets and run a door.", apps: ["events", "forms", "campaign"] },
   { page: "creative-studios", audience: "Creative studios", body: "Agencies and product teams who think on a canvas and ship to clients.", apps: ["notes", "flow", "assets"] },
   { page: "operations", audience: "Operations teams", body: "Intake, approvals and tracking for the people who keep a company running.", apps: ["forms", "flow", "grey"] },
-  { page: "developers", audience: "Developers", body: "Teams that run APIs, ship content and want their data close to hand at convenience.", apps: ["pods", "grey", "content"] },
+  { page: "developers", audience: "Developers", body: "Teams that ship content through an API and want AI search over their own knowledge.", apps: ["grey", "content"] },
 ];
 
 export function StartPaths() {
