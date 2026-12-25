@@ -80,6 +80,7 @@ import {
   setOrgOAuthEnabledAction,
   deleteOrgOAuthProviderAction,
   resolveOAuthDiscoveryAction,
+  checkOrgOAuthDomainsAction,
 } from './oauth-actions'
 import {
   getOrgDomainAction,
@@ -94,6 +95,8 @@ import {
   deleteOrgEmailTemplateAction,
 } from './email-actions'
 import { getOrgEntitlements, isProductUnlocked } from '@/lib/billing/entitlements'
+import { domainRecord } from '@/lib/oauth/email-policy'
+import { inviteErrorText } from '@/lib/org/invite-errors'
 import { cn } from '@/lib/utils'
 const ORG_ROUTE = '/org'
 
@@ -128,7 +131,9 @@ function getMessage(searchState) {
   if (searchState.error === 'missing_required') {
     return { id: 'missing_required', type: 'error', text: 'Name and description are required.' }
   }
-  if (searchState.error) return { id: searchState.error, type: 'error', text: searchState.error }
+  if (searchState.error) {
+    return { id: searchState.error, type: 'error', text: inviteErrorText(searchState.error) || searchState.error }
+  }
   return null
 }
 
@@ -791,6 +796,7 @@ function OAuthTab({ organization }) {
   const [saving, setSaving] = useState(false)
   const [fetchingDiscovery, setFetchingDiscovery] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [checkingDomains, setCheckingDomains] = useState(false)
   const [origin] = useState(() => (typeof window !== 'undefined' ? window.location.origin : ''))
   const [draft, setDraft] = useState(EMPTY_OAUTH_DRAFT)
 
@@ -898,6 +904,20 @@ function OAuthTab({ organization }) {
     }
   }
 
+  async function handleCheckDomains() {
+    setCheckingDomains(true)
+    const res = await checkOrgOAuthDomainsAction(organization.id)
+    setCheckingDomains(false)
+    if (!res?.ok) {
+      toast.error(res?.error || 'Could not check the records.')
+      return
+    }
+    setProvider(res.provider)
+    const missing = res.provider.emailDomains.filter((d) => !res.provider.verifiedDomains.includes(d))
+    if (missing.length) toast.error(`No matching record yet for ${missing.join(', ')}. DNS changes can take a while to show.`)
+    else toast.success('Email domains verified.')
+  }
+
   async function handleDelete() {
     setDeleting(true)
     const res = await deleteOrgOAuthProviderAction(organization.id)
@@ -971,7 +991,8 @@ function OAuthTab({ organization }) {
               className="bg-surface-subtle"
             />
             <p className="text-xs text-muted-foreground">
-              Members with these email domains are routed to this provider at sign-in.
+              Members with these email domains are routed to this provider at sign-in. You&rsquo;ll verify each one with a
+              DNS record after saving.
             </p>
           </div>
 
@@ -1117,6 +1138,7 @@ function OAuthTab({ organization }) {
   }
 
   // Management view.
+  const unverifiedDomains = provider.emailDomains.filter((d) => !provider.verifiedDomains.includes(d))
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between rounded-lg border border-border bg-surface-card p-4">
@@ -1148,13 +1170,41 @@ function OAuthTab({ organization }) {
                   className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-subtle px-2 py-0.5 text-xs text-muted-foreground"
                 >
                   <Mail className="size-3" />@{d}
+                  {provider.verifiedDomains.includes(d) ? (
+                    <Check className="size-3 text-emerald-600 dark:text-emerald-400" aria-label="Verified" />
+                  ) : (
+                    <span className="text-amber-600 dark:text-amber-400">Not verified</span>
+                  )}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">None — members can only sign in via the direct link.</p>
+            <p className="text-xs text-muted-foreground">None yet. Add at least one so members can sign in with SSO.</p>
           )}
         </div>
+        {unverifiedDomains.length ? (
+          <div className="grid gap-3 rounded-lg border border-border bg-surface-subtle p-3">
+            <p className="text-xs text-muted-foreground">
+              Prove you own {unverifiedDomains.length === 1 ? 'this domain' : 'these domains'}: add a TXT record with this
+              value at each name below, then check the records. SSO works for a domain once it&rsquo;s verified.
+            </p>
+            <CopyRow label="TXT record value" value={domainRecord('', provider.domainToken).value} />
+            {unverifiedDomains.map((d) => (
+              <CopyRow key={d} label={`TXT record name for ${d}`} value={domainRecord(d, provider.domainToken).name} />
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCheckDomains}
+              disabled={checkingDomains}
+              className="justify-self-start border-border"
+            >
+              {checkingDomains ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+              Check records
+            </Button>
+          </div>
+        ) : null}
         <CopyRow label="Redirect URI" value={redirectUri} />
         <CopyRow label="SSO login link" value={loginUrl} />
         <div className="grid gap-1.5">

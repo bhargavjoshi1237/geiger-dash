@@ -8,12 +8,6 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   RollingNumber,
   SegmentedTabs,
   Select,
@@ -27,8 +21,8 @@ import { createPricing, metricConfig, products as CATALOG } from "@/lib/pricing/
 import { PRODUCT_ICONS, FallbackProductIcon } from "@/lib/pricing/product-icons";
 import { AVAILABLE_PRODUCT_APPS } from "@/lib/org/product-apps";
 import { createCheckoutAction } from "@/app/pricing/actions";
-import { startTrialAction } from "@/app/pricing/trial-actions";
-import { trackCheckoutStarted, trackTrialStarted } from "@/lib/analytics/funnel";
+import { TrialDialog } from "@/components/pricing/trial_dialog";
+import { trackCheckoutStarted } from "@/lib/analytics/funnel";
 
 // Main apps and tools are the app allowance categories; Notes (cherry) is always included and shows among the tools.
 const APP_GROUPS = [
@@ -38,7 +32,8 @@ const APP_GROUPS = [
 const EXTRA_CATEGORIES = ["security", "domains", "email"];
 const APP_IDS = new Set(CATALOG.filter((p) => APP_GROUPS.some((g) => g.id === p.category)).map((p) => p.id));
 const EXTRA_IDS = new Set(CATALOG.filter((p) => EXTRA_CATEGORIES.includes(p.category)).map((p) => p.id));
-const AVAILABLE_APP_IDS = new Set(AVAILABLE_PRODUCT_APPS.map((app) => app.id));
+// Retired apps are left out so a plan never auto-fills a slot with one the picker hides.
+const AVAILABLE_APP_IDS = new Set(AVAILABLE_PRODUCT_APPS.filter((app) => !app.retired).map((app) => app.id));
 const METRIC_MAX = Object.fromEntries(metricConfig.map((m) => [m.id, m.max]));
 const METRIC_STEP = Object.fromEntries(metricConfig.map((m) => [m.id, m.step]));
 
@@ -61,13 +56,14 @@ const LIGHT_USAGE = { storage: 0, aiCredits: 0, emails: 0, edgeData: 0 };
 const STARTER_PLAN_ID = "plus";
 const STARTER_APPS = ["flow", "campaign", "forms", "grey"];
 
-// A new buyer opens on the starter plan with nothing extra; a subscribed org opens on what it already owns, so those selections act as floors.
+// A new buyer opens on the starter plan with nothing extra and an org on a trial on what it's trying; an org that bought a plan opens on what it already owns, so those selections act as floors.
 function configForEntitlements(entitlements, plans) {
-  if (!entitlements?.hasSubscription || entitlements.isBeta) {
-    const starter = plans.find((p) => p.id === STARTER_PLAN_ID);
+  if (!entitlements?.hasPaidPlan) {
+    const trialPlan = entitlements?.isTrial ? plans.find((p) => p.id === entitlements.planKey) : null;
+    const starter = trialPlan || plans.find((p) => p.id === STARTER_PLAN_ID);
     return {
       planId: starter.id,
-      apps: appsForPlan(starter, STARTER_APPS, []),
+      apps: appsForPlan(starter, trialPlan ? entitlements.unlockedProducts : STARTER_APPS, []),
       extras: [],
       projects: starter.projectAllowance,
       seats: starter.seatAllowance,
@@ -203,13 +199,13 @@ export function PlanConfigurator({
   isAuthed,
   organizations = [],
   entitlementsByOrg = {},
+  initialOrgId = "",
   canStartTrial = false,
 }) {
   const router = useRouter();
   const pricing = useMemo(() => createPricing(pricingConfig, pricingVersionId), [pricingConfig, pricingVersionId]);
   const { plans, products, productCategories, usageRates, usageSteps, yearlyMultiplier, trialDays, page, computeEstimate, getPlan, getPlanRank } = pricing;
   const usagePresets = useMemo(() => USAGE_ROWS.map((row) => ({ ...row, add: [0, ...usageSteps[row.id]] })), [usageSteps]);
-  const extraProducts = useMemo(() => products.filter((p) => EXTRA_CATEGORIES.includes(p.category)), [products]);
   const categoryRates = useMemo(() => Object.fromEntries(productCategories.map((c) => [c.id, c.rate])), [productCategories]);
   const monthsFree = 12 - yearlyMultiplier;
   const monthsFreeLabel = monthsFree > 0 ? plural(monthsFree, "month", "months") : null;
@@ -217,10 +213,11 @@ export function PlanConfigurator({
     { label: "Monthly", value: "month" },
     { label: monthsFreeLabel ? `Yearly · ${monthsFreeLabel} free` : "Yearly", value: "year" },
   ];
-  const trialPlanName = getPlan("basic").name;
-  const initialConfig = configForEntitlements(entitlementsByOrg[organizations[0]?.id], plans);
+  const trialPlan = getPlan("basic");
+  const startOrgId = initialOrgId || organizations[0]?.id || "";
+  const initialConfig = configForEntitlements(entitlementsByOrg[startOrgId], plans);
   const [billing, setBilling] = useState("month");
-  const [selectedOrgId, setSelectedOrgId] = useState(organizations[0]?.id || "");
+  const [selectedOrgId, setSelectedOrgId] = useState(startOrgId);
   const [planId, setPlanId] = useState(initialConfig.planId);
   const [apps, setApps] = useState(initialConfig.apps);
   const [extras, setExtras] = useState(initialConfig.extras);
@@ -228,20 +225,24 @@ export function PlanConfigurator({
   const [usage, setUsage] = useState(LIGHT_USAGE);
   const [checkingOut, setCheckingOut] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
-  const [trialOrgId, setTrialOrgId] = useState(organizations[0]?.id || "");
-  const [startingTrial, setStartingTrial] = useState(false);
 
   const entitlements = entitlementsByOrg[selectedOrgId] || null;
-  const hasSubscription = Boolean(entitlements?.hasSubscription) && !entitlements.isBeta;
+  const hasSubscription = Boolean(entitlements?.hasPaidPlan);
+  const isTrial = Boolean(entitlements?.isTrial);
   const ownedProducts = useMemo(() => (hasSubscription ? entitlements.unlockedProducts : []), [hasSubscription, entitlements]);
   const ownedMetrics = hasSubscription ? entitlements.currentMetrics : null;
+  // Retired extras stay visible only to an org that bought them.
+  const extraProducts = useMemo(
+    () => products.filter((p) => EXTRA_CATEGORIES.includes(p.category) && (!p.retired || ownedProducts.includes(p.id))),
+    [products, ownedProducts],
+  );
   const plan = plans.find((p) => p.id === planId) || plans[0];
   const isYearly = billing === "year";
   const multiplier = isYearly ? yearlyMultiplier : 1;
   const per = isYearly ? "/yr" : "/mo";
 
   const isDowngrade = (p) => hasSubscription && getPlanRank(p.id) < entitlements.planRank;
-  const isCurrent = (p) => hasSubscription && p.id === entitlements.planKey;
+  const isCurrent = (p) => (hasSubscription || isTrial) && p.id === entitlements.planKey;
   const isOwned = (productId) => ownedProducts.includes(productId);
 
   // Switching organization re-opens the configurator on that org's own plan.
@@ -393,43 +394,12 @@ export function PlanConfigurator({
       router.push("/org");
       return;
     }
-    setTrialOrgId(organizations[0]?.id || "");
     setTrialOpen(true);
   }
 
-  async function handleStartTrial() {
-    if (!trialOrgId) {
-      toast.error("Select an organization for your trial.");
-      return;
-    }
-    setStartingTrial(true);
-    try {
-      const result = await startTrialAction({ organizationId: trialOrgId });
-      if (result?.ok) {
-        trackTrialStarted();
-        toast.success(`Your ${trialDays}-day ${trialPlanName} trial has started.`);
-        router.push("/billing");
-        return;
-      }
-      if (result?.error === "auth") {
-        router.push(`/login?next=${encodeURIComponent("/pricing")}`);
-      } else if (result?.error === "trial_used") {
-        toast.error("You've already used your free trial.");
-      } else if (result?.error === "already_subscribed") {
-        toast.error("You already have an active plan.");
-      } else if (result?.error === "invalid_org") {
-        toast.error("You don't have access to that organization.");
-      } else {
-        toast.error("Couldn't start your trial. Please try again.");
-      }
-    } catch {
-      toast.error("Couldn't start your trial. Please try again.");
-    } finally {
-      setStartingTrial(false);
-    }
-  }
-
-  const showTrial = page.showTrial && !hasSubscription && (!isAuthed || canStartTrial);
+  // A trial that started without apps can still choose them, whoever opens this page.
+  const trialNeedsApps = isTrial && !entitlements.unlockedProducts.length;
+  const showTrial = page.showTrial && !hasSubscription && !isTrial && (!isAuthed || canStartTrial);
   const ctaLabel = hasSubscription
     ? noChange
       ? "No Balance Change"
@@ -527,9 +497,22 @@ export function PlanConfigurator({
                     onClick={openTrial}
                     className="rounded-sm font-medium text-foreground underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Try {trialPlanName} free for {trialDays} days
+                    Try {trialPlan.name} free for {trialDays} days
                   </button>
                   — no card needed.
+                </p>
+              ) : null}
+              {trialNeedsApps ? (
+                <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+                  <Sparkles className="size-3.5" />
+                  Your trial has no apps yet.
+                  <button
+                    type="button"
+                    onClick={openTrial}
+                    className="rounded-sm font-medium text-foreground underline underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Choose your trial apps
+                  </button>
                 </p>
               ) : null}
             </section>
@@ -882,68 +865,17 @@ export function PlanConfigurator({
         </aside>
       </div>
 
-      <Dialog open={trialOpen} onOpenChange={setTrialOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Start your {trialDays}-day free trial</DialogTitle>
-            <DialogDescription>
-              Full {trialPlanName} access for {trialDays} days. No card required — we won&apos;t charge you.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            {organizations.length > 1 ? (
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Apply trial to organization
-                </label>
-                <Select value={trialOrgId} onValueChange={setTrialOrgId}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select organization" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {organizations.map((org) => (
-                      <SelectItem key={org.id} value={org.id}>
-                        {org.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : (
-              <p className="rounded-lg border border-border bg-surface-subtle px-3 py-2 text-sm text-muted-foreground">
-                Trial will apply to{" "}
-                <span className="font-medium text-foreground">{organizations[0]?.name}</span>.
-              </p>
-            )}
-            <ul className="space-y-2 text-sm text-muted-foreground">
-              <li className="flex items-center gap-2">
-                <Check className="size-3.5 text-foreground" /> {trialDays} days of {trialPlanName} access
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="size-3.5 text-foreground" /> No credit card required
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="size-3.5 text-foreground" /> Ends automatically — no surprise charge
-              </li>
-            </ul>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setTrialOpen(false)} disabled={startingTrial}>
-              Cancel
-            </Button>
-            <Button onClick={handleStartTrial} disabled={startingTrial} className="bg-primary text-primary-foreground">
-              {startingTrial ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  Starting…
-                </>
-              ) : (
-                "Start free trial"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {trialOpen ? (
+        <TrialDialog
+          open
+          onOpenChange={setTrialOpen}
+          plan={trialPlan}
+          trialDays={trialDays}
+          organizations={organizations}
+          entitlementsByOrg={entitlementsByOrg}
+          initialOrgId={selectedOrgId}
+        />
+      ) : null}
     </>
   );
 }

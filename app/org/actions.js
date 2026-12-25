@@ -1,6 +1,6 @@
 'use server'
 
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
@@ -63,6 +63,109 @@ export async function createOrganizationAction(formData) {
 
   revalidatePath(ORG_ROUTE)
   redirect(`${ORG_ROUTE}?created=1`)
+}
+
+// Saves the organization's profile. RLS lets only the owner update the row, so no row back means no permission.
+export async function updateOrganizationAction({ organizationId, name, description, country, phone } = {}) {
+  const supabase = await createClient()
+  await requireUser(supabase, '/login?next=org')
+  const orgId = cleanText(organizationId)
+  const nextName = cleanText(name).slice(0, 120)
+  if (!orgId) return { ok: false, error: 'Missing organization.' }
+  if (!nextName) return { ok: false, error: 'Enter a name for the organization.' }
+
+  const { data, error } = await supabase
+    .from('organizations')
+    .update({
+      name: nextName,
+      description: cleanText(description).slice(0, 1000),
+      country: cleanText(country).slice(0, 80) || null,
+      phone: cleanText(phone).slice(0, 40) || null,
+    })
+    .eq('id', orgId)
+    .is('deleted_at', null)
+    .select('id, name, description, country, phone')
+    .maybeSingle()
+
+  if (error) {
+    console.error('[org.update]', error.message)
+    return { ok: false, error: 'Could not save the organization. Try again.' }
+  }
+  if (!data) return { ok: false, error: 'Only the owner can change these settings.' }
+
+  revalidatePath(ORG_ROUTE)
+  revalidatePath(`${ORG_ROUTE}/${orgId}`)
+  return { ok: true, organization: data }
+}
+
+// The proxy remembers that someone has an organization; forget it when that may have changed.
+async function forgetHasOrganization() {
+  const cookieStore = await cookies()
+  cookieStore.set('geiger_has_org', '', { path: '/', maxAge: 0 })
+}
+
+// Each ownership RPC answers with a status word; anything but the success word maps to a message here.
+async function runOwnershipRpc(fn, args, success, messages) {
+  const supabase = await createClient()
+  const user = await requireUser(supabase, '/login?next=org')
+  if (!args.p_org) return { ok: false, error: 'Missing organization.' }
+
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) {
+    console.error(`[org.${fn}]`, error.message)
+    return { ok: false, error: 'Something went wrong. Nothing was changed.' }
+  }
+  if (data !== success) return { ok: false, error: messages[data] || 'Something went wrong. Nothing was changed.' }
+  revalidatePath(ORG_ROUTE)
+  return { ok: true, supabase, user }
+}
+
+export async function transferOwnershipAction({ organizationId, userId } = {}) {
+  const orgId = cleanText(organizationId)
+  const nextOwner = cleanText(userId)
+  if (!nextOwner) return { ok: false, error: 'Choose a member.' }
+
+  const result = await runOwnershipRpc('transfer_organization_ownership', { p_org: orgId, p_to: nextOwner }, 'transferred', {
+    forbidden: 'Only the owner can transfer the organization.',
+    already_owner: 'You already own this organization.',
+    not_a_member: "That person isn't a member of this organization any more.",
+  })
+  if (!result.ok) return result
+
+  notifyRoleChanged({
+    actorId: result.user.id,
+    organizationId: orgId,
+    orgName: await orgName(result.supabase, orgId),
+    userId: nextOwner,
+    role: 'Owner',
+  })
+  return { ok: true }
+}
+
+export async function leaveOrganizationAction(organizationId) {
+  const result = await runOwnershipRpc('leave_organization', { p_org: cleanText(organizationId) }, 'left', {
+    owner: 'You own this organization. Transfer it to another member, or delete it.',
+    not_a_member: "You aren't a member of this organization.",
+  })
+  if (!result.ok) return result
+  await forgetHasOrganization()
+  return { ok: true }
+}
+
+export async function deleteOrganizationAction({ organizationId, name } = {}) {
+  const result = await runOwnershipRpc(
+    'delete_organization',
+    { p_org: cleanText(organizationId), p_name: cleanText(name) },
+    'deleted',
+    {
+      forbidden: 'Only the owner can delete the organization.',
+      name_mismatch: "The name doesn't match.",
+      has_projects: 'This organization still has projects. Delete them first.',
+    },
+  )
+  if (!result.ok) return result
+  await forgetHasOrganization()
+  return { ok: true }
 }
 
 export async function updateOrgAvatarAction(formData) {
@@ -231,7 +334,11 @@ export async function inviteOrgMembersAction({ organizationId, organizationName,
     p_emails: list,
     p_role: role,
   })
-  if (error) return { ok: false, error: error.message }
+  if (error) {
+    if (error.code === '42501') return { ok: false, error: "You can't invite people with that role here." }
+    console.error('[org.invite]', error.message)
+    return { ok: false, error: 'Could not create the invite. Try again.' }
+  }
 
   const origin = await requestOrigin()
   const inviterName =
@@ -306,13 +413,18 @@ export async function revokeOrgInviteAction({ organizationId, inviteId }) {
   const id = cleanText(inviteId)
   if (!orgId || !id) return { ok: false, error: 'Missing invite.' }
 
-  // RLS: organization_invites writes require has_org_ability(members.add).
-  const { error } = await supabase
+  // RLS: revoking needs members.add, and an Admin's invite needs the owner. No row back means it wasn't revoked.
+  const { data, error } = await supabase
     .from('organization_invites')
     .update({ status: 'revoked' })
     .eq('id', id)
     .eq('organization_id', orgId)
-  if (error) return { ok: false, error: error.message }
+    .select('id')
+  if (error) {
+    console.error('[org.revoke_invite]', error.message)
+    return { ok: false, error: 'Could not revoke the invite.' }
+  }
+  if (!data?.length) return { ok: false, error: "This invite can't be revoked. It may already have been used." }
 
   revalidatePath(ORG_ROUTE)
   return { ok: true }

@@ -60,6 +60,7 @@ export const ERROR_MESSAGES = {
   missing_organization_id: "Organization ID is missing.",
   organization_not_found: "That organization could not be found.",
   forbidden: "You do not have access to manage projects for this organization.",
+  project_not_found: "That project isn't in this organization.",
   invalid_products: "One or more selected products were invalid.",
   project_create_failed: "The project could not be created.",
   plan_create_failed: "The project plan could not be saved.",

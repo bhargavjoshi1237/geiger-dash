@@ -4,10 +4,10 @@ import { createClient } from "@/utils/supabase/server";
 import { getUser } from "@/supabase/user/getUser";
 import { startTrial } from "@/lib/billing/store";
 
-// Starts a cardless Basic trial for the signed-in user, applied to the
-// chosen organization. No Stripe involved. Returns { ok } on success or { error }
-// the client maps to a toast/redirect.
-export async function startTrialAction({ organizationId } = {}) {
+// Starts a cardless Basic trial of the picked apps for the signed-in user, applied
+// to the chosen organization. No Stripe involved. Returns { ok } on success or
+// { error } the client maps to a toast/redirect.
+export async function startTrialAction({ organizationId, apps } = {}) {
   const supabase = await createClient();
   const user = await getUser(supabase);
   if (!user) return { error: "auth" };
@@ -23,7 +23,7 @@ export async function startTrialAction({ organizationId } = {}) {
     .maybeSingle();
   if (!org) return { error: "invalid_org" };
 
-  const result = await startTrial({ userId: user.id, organizationId });
+  const result = await startTrial({ userId: user.id, organizationId, apps });
   if (!result) return { error: "failed" };
   if (result.error) return { error: result.error };
   return { ok: true };

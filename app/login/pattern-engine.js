@@ -689,7 +689,7 @@ export const PATTERNS = {
     // Word widths are measured in init, so it re-runs once the web font has loaded.
     usesFonts: true,
     init(w, h, env) {
-      const words = ["Flow", "Notes", "Assets", "Grey", "Forms", "Events", "Content", "Campaign", "Pods", "Comms", "Docs", "Property"];
+      const words = ["Flow", "Notes", "Assets", "Grey", "Forms", "Events", "Content", "Campaign", "Pods", "Comms", "Property"];
       const lh = 78, gap = 30, font = `500 60px ${env.fontFamily}`;
       const m = document.createElement("canvas").getContext("2d");
       m.font = font;
@@ -698,7 +698,7 @@ export const PATTERNS = {
       const rows = Math.ceil(h / lh) + 1, y0 = (h - (rows - 1) * lh) / 2;
       const rowsData = Array.from({ length: rows }, (_, k) => {
         let x = 0;
-        const items = words.map((_, q) => { const wi = (q * 5 + k * 3) % 13; const it = { wi, x }; x += W[wi] + gap; return it; });
+        const items = words.map((_, q) => { const wi = (q * 5 + k * 3) % words.length; const it = { wi, x }; x += W[wi] + gap; return it; });
         return { items, len: x, dir: k % 2 ? 1 : -1, sp: 14 + (k % 3) * 6, y: y0 + k * lh };
       });
       return { words, W, rowsData, font };

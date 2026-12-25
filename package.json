@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test \"lib/**/*.test.js\" \"lib/**/*.test.mjs\"",
     "db:push": "geiger-orm push",
     "sitemap:refresh": "node scripts/refresh-sitemap.mjs",
     "email:migrate": "node --env-file=.env scripts/run-email-migrations.mjs",

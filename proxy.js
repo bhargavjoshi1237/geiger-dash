@@ -36,6 +36,6 @@ export const config = {
   // `[^/]+/_next/` skips the rewritten product apps' own assets (/property/_next/...) so chunks don't each hit auth.
   // `rly/` is the PostHog relay (lib/analytics/posthog-relay.mjs): analytics hits go straight to the rewrite.
   matcher: [
-    '/((?!rly/|_next/static|_next/image|[^/]+/_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).+)',
+    '/((?!rly/|_next/static|_next/image|[^/]+/_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).+)',
   ],
 }

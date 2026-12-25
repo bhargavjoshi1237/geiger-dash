@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 
 // Receives Stripe events. Signature is verified against
 // GEIGER_STRIPE_WEBHOOK_SECRET (add it in Vercel + via `stripe listen` locally).
-// For this one-time-payment demo the success page is the primary confirmation;
-// the webhook is the durable, server-trusted record of a completed payment.
+// The success page finalizes too; the webhook is the durable, server-trusted
+// record of a completed payment, so it answers 500 until the plan is saved and
+// Stripe sends the event again.
 export async function POST(request) {
   const stripe = getStripe();
   const secret = process.env.GEIGER_STRIPE_WEBHOOK_SECRET;
@@ -34,16 +35,23 @@ export async function POST(request) {
 
   try {
     switch (event.type) {
-      case "checkout.session.completed": {
+      // Bank transfers and similar methods settle after checkout and arrive as the second event.
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
         const session = event.data.object;
         if (session.payment_status === "paid") {
-          await completeCheckout({
+          const result = await completeCheckout({
             sessionId: session.id,
             paymentIntent:
               typeof session.payment_intent === "string" ? session.payment_intent : null,
             amountCents: session.amount_total,
             customerEmail: session.customer_details?.email || null,
           });
+          // Other products share this Stripe account; only Dash checkouts carry a plan id, so theirs are acknowledged.
+          if (result === "failed" || (result === "unknown" && session.metadata?.planId)) {
+            console.error("[stripe.webhook] plan not saved for session", session.id, result);
+            return NextResponse.json({ error: "Plan not saved" }, { status: 500 });
+          }
         }
         break;
       }

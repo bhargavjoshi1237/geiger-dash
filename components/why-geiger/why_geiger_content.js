@@ -19,7 +19,6 @@ export const APP_DETAILS = {
   events: { does: "Event pages, ticketing, registration, agenda and door check-in", highlights: "QR kiosk, seat maps, venue displays" },
   campaign: { does: "Lifecycle marketing: audiences, sends, journeys and deliverability", highlights: "Email builder, A/B tests, journeys" },
   notes: { does: "An infinite canvas with docs, sketches, tables and live collaboration", highlights: "Live cursors, a video stage on the board" },
-  docs: { does: "E-signatures, signing order and an audit trail", highlights: "On the way" },
   forms: { does: "Form builder, conversational forms and a response inbox", highlights: "Logic, formulas, funnel analytics" },
   content: { does: "A headless CMS with personalisation and recommendations", highlights: "A feed you can steer" },
   grey: { does: "Managed AI search over your knowledge: knowledge bases, graph, API and MCP", highlights: "3D knowledge graph" },

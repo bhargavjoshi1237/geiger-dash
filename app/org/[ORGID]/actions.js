@@ -63,6 +63,7 @@ export async function createProjectAction(formData) {
     .from('organizations')
     .select('id, owner, created_by, metadata')
     .eq('id', organizationId)
+    .is('deleted_at', null)
     .single()
 
   if (organizationError || !organization) {
@@ -166,6 +167,7 @@ async function userCanManageOrg(admin, organizationId, userId) {
     .from('organizations')
     .select('owner, created_by, metadata')
     .eq('id', organizationId)
+    .is('deleted_at', null)
     .single()
 
   if (!org) return false
@@ -182,6 +184,17 @@ async function userCanManageOrg(admin, organizationId, userId) {
   return Array.isArray(membership) && membership.length > 0
 }
 
+// The ids come from the browser and the writes skip RLS, so each row must be shown to belong to the organization first.
+async function rowsBelongToOrg(admin, organizationId, { projectId, planId, linkId }) {
+  const lookups = []
+  if (projectId) lookups.push(admin.from('projects').select('id').eq('id', projectId).eq('organization_id', organizationId))
+  if (planId) lookups.push(admin.from('plan').select('id').eq('id', planId).eq('organisation', organizationId))
+  if (linkId) lookups.push(admin.from('organization_project').select('id').eq('id', linkId).eq('organisition', organizationId))
+
+  const results = await Promise.all(lookups.map((query) => query.maybeSingle()))
+  return results.every(({ data }) => Boolean(data))
+}
+
 export async function renameProjectAction(formData) {
   const serverSupabase = await createServerClient()
   const user = await requireUser(serverSupabase, '/login?next=org')
@@ -196,6 +209,9 @@ export async function renameProjectAction(formData) {
   }
   if (!(await userCanManageOrg(admin, organizationId, user.id))) {
     redirectWithProjectError(organizationId, 'forbidden')
+  }
+  if (!(await rowsBelongToOrg(admin, organizationId, { projectId, planId }))) {
+    redirectWithProjectError(organizationId, 'project_not_found')
   }
 
   // The name is stored in two places kept in sync: plan.title (dash legacy) and
@@ -240,6 +256,9 @@ export async function updateProjectAction(formData) {
   }
   if (!(await userCanManageOrg(admin, organizationId, user.id))) {
     redirectWithProjectError(organizationId, 'forbidden')
+  }
+  if (!(await rowsBelongToOrg(admin, organizationId, { projectId, planId }))) {
+    redirectWithProjectError(organizationId, 'project_not_found')
   }
 
   const rawProductIds = formData.getAll('products').map(cleanText).filter(Boolean)
@@ -307,6 +326,9 @@ export async function updateProjectAvatarAction(formData) {
   if (!(await userCanManageOrg(admin, organizationId, user.id))) {
     return { ok: false, error: 'You do not have permission to update this project.' }
   }
+  if (!(await rowsBelongToOrg(admin, organizationId, { projectId }))) {
+    return { ok: false, error: "That project isn't in this organization." }
+  }
 
   await admin.storage.createBucket('projects', { public: true }).catch(() => {})
 
@@ -347,6 +369,9 @@ export async function deleteProjectAction(formData) {
   }
   if (!(await userCanManageOrg(admin, organizationId, user.id))) {
     redirectWithProjectError(organizationId, 'forbidden')
+  }
+  if (!(await rowsBelongToOrg(admin, organizationId, { projectId, planId, linkId }))) {
+    redirectWithProjectError(organizationId, 'project_not_found')
   }
 
   // Remove the bridge row first (it FKs project + plan), then the orphans.

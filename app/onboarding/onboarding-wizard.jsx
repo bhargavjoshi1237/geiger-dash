@@ -89,7 +89,7 @@ function PathCard({ icon: Icon, title, description, selected, onSelect }) {
   );
 }
 
-export function OnboardingWizard({ email, pendingRequests = [] }) {
+export function OnboardingWizard({ email, pendingRequests = [], inviteError = "" }) {
   const router = useRouter();
 
   // step: "choose" | "create" | "join" | "requested" | "invite"
@@ -276,6 +276,12 @@ export function OnboardingWizard({ email, pendingRequests = [] }) {
       <div className="mb-8 flex flex-col items-center gap-4">
         <StepDots count={stepCount} active={activeIndex} />
       </div>
+
+      {inviteError && (step === "choose" || step === "requested") ? (
+        <div className="mb-8">
+          <ErrorNote error={inviteError} />
+        </div>
+      ) : null}
 
       {step === "choose" && (
         <div

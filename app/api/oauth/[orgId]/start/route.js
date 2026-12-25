@@ -13,7 +13,7 @@ export async function GET(request, { params }) {
   const next = searchParams.get('next') || `/org/${orgId}`
 
   const provider = await getProvider(orgId)
-  if (!provider || !provider.enabled || !provider.authorizationUrl || !provider.clientId) {
+  if (!provider || !provider.enabled || !provider.verifiedDomains.length || !provider.authorizationUrl || !provider.clientId) {
     return NextResponse.redirect(`${origin}/login?error=oauth_unavailable`)
   }
 

@@ -21,9 +21,9 @@ export const metadata = {
   openGraph: { title: "Pricing | Geiger Studios", description: PRICING_DESCRIPTION, url: "/pricing", type: "website" },
 };
 
-export default async function PricingPage() {
+export default async function PricingPage({ searchParams }) {
   const supabase = await createClient();
-  const [user, pricing] = await Promise.all([getUser(supabase), getPricing()]);
+  const [params, user, pricing] = await Promise.all([searchParams, getUser(supabase), getPricing()]);
   const isAuthed = Boolean(user);
   const { page } = pricing;
 
@@ -49,6 +49,10 @@ export default async function PricingPage() {
       userPlan?.status !== "active" &&
       userPlan?.status !== "trialing";
   }
+
+  // An organization's page links here with ?org=<id>, plus &join=free to open the free plan straight away.
+  const initialOrgId = organizations.find((org) => org.id === params?.org)?.id || organizations[0]?.id || "";
+  const openFreePlan = params?.join === "free" && isAuthed && organizations.length > 0;
 
   return (
     <div className={`${displayFont.variable} flex min-h-screen w-full flex-col overflow-x-clip bg-background text-foreground`}>
@@ -83,6 +87,7 @@ export default async function PricingPage() {
             isAuthed={isAuthed}
             organizations={organizations}
             entitlementsByOrg={entitlementsByOrg}
+            initialOrgId={initialOrgId}
             canStartTrial={canStartTrial}
           />
 
@@ -92,6 +97,8 @@ export default async function PricingPage() {
               isAuthed={isAuthed}
               organizations={organizations}
               entitlementsByOrg={entitlementsByOrg}
+              initialOrgId={initialOrgId}
+              defaultOpen={openFreePlan}
             />
           ) : null}
 

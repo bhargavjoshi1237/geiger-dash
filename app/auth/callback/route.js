@@ -11,7 +11,9 @@ export async function GET(request) {
   const code = searchParams.get('code')
   const tokenHash = searchParams.get('token_hash')
   const type = searchParams.get('type')
-  const next = searchParams.get('next') || '/onboarding'
+  // Only a path may follow the origin; anything else could turn it into another site's address.
+  const requested = searchParams.get('next') || ''
+  const next = requested.startsWith('/') ? requested : '/onboarding'
 
   const supabase = await createClient()
 
@@ -25,6 +27,11 @@ export async function GET(request) {
     if (!error) {
       return NextResponse.redirect(`${origin}${next}`)
     }
+  }
+
+  // A used or expired reset link goes back to where a new one can be requested.
+  if (next.startsWith('/reset-password')) {
+    return NextResponse.redirect(`${origin}/forgot-password?error=link_expired`)
   }
 
   return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`)

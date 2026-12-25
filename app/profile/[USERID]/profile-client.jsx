@@ -663,7 +663,8 @@ export function ProfileClient({ profile, billing, workspaces, invites, projectCo
                         </p>
                       </div>
                       <Button asChild size="sm">
-                        <Link href={`/invite/${invite.token}`}>Accept</Link>
+                        {/* A plain link: next/link would prefetch this route and join without a click. */}
+                        <a href={`/invite/${invite.token}`}>Accept</a>
                       </Button>
                     </div>
                   ))}

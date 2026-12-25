@@ -86,8 +86,8 @@ export async function GET(request, { params }) {
       return fail(origin, 'oauth_no_email')
     }
 
-    // An org's provider is only trusted for its own domains, and only while the org holds the add-on.
-    if (claims.email_verified === false || !isEmailOnOrgDomain(email, provider.emailDomains)) {
+    // An org's provider is only trusted for domains the org has proved it owns, and only while the org holds the add-on.
+    if (claims.email_verified === false || !isEmailOnOrgDomain(email, provider.verifiedDomains)) {
       console.error('[oauth.callback]', 'email rejected for this provider')
       return fail(origin, 'oauth_email_domain')
     }
@@ -97,7 +97,7 @@ export async function GET(request, { params }) {
     if (!result) return fail(origin)
     const { user, created } = result
 
-    // Domains aren't ownership-verified, so a provider can't take over an account from outside its org.
+    // Owning the domain isn't enough to reach an account that never joined this org.
     if (!canSignInViaOrgProvider({ created, isMember: await isOrgMember(orgId, user.id) })) {
       console.error('[oauth.callback]', 'existing account is not a member of this org')
       return fail(origin, 'oauth_not_member')

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Github, Loader2, AlertCircle, Apple, KeyRound, ArrowLeft, Fingerprint } from "lucide-react";
+import { Github, Loader2, AlertCircle, KeyRound, ArrowLeft, Fingerprint } from "lucide-react";
 import Logo from "@geiger/ui/logo";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/utils/supabase/client";
@@ -165,9 +165,10 @@ export function AuthForm({ next, initialError = "", autoProvider = "", pattern }
     if (!value) return;
     setSsoLoading(true);
     trackLoginStarted("sso");
-    const path = next ? (next.startsWith("/") ? next : `/${next}`) : "";
+    const path = resolveLoginRedirectPath(next);
     const params = new URLSearchParams({ email: value });
-    if (path) params.set("next", path);
+    // Without a real destination the start route picks the organization's own page.
+    if (path !== "/") params.set("next", path);
     window.location.href = `/api/oauth/discover?${params.toString()}`;
   }
 
@@ -287,14 +288,6 @@ export function AuthForm({ next, initialError = "", autoProvider = "", pattern }
                       Continue with GitHub
                     </button>
                     <button
-                      className="relative inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-md border border-border bg-black px-4 text-sm font-medium text-white transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-700 disabled:pointer-events-none disabled:opacity-50"
-                      type="button"
-                      disabled={Boolean(oauthLoading)}
-                    >
-                      <Apple className="mr-2 h-4 w-4" />
-                      Continue with Apple
-                    </button>
-                    <button
                       type="button"
                       onClick={() => switchMode(true)}
                       disabled={Boolean(oauthLoading)}
@@ -350,6 +343,15 @@ export function AuthForm({ next, initialError = "", autoProvider = "", pattern }
                           required={showPassword}
                           className={INPUT}
                         />
+                        <p className="text-right text-xs">
+                          <Link
+                            href="/forgot-password"
+                            tabIndex={showPassword ? undefined : -1}
+                            className="text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            Forgot password?
+                          </Link>
+                        </p>
                       </div>
                     </div>
 

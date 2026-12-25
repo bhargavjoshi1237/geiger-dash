@@ -7,6 +7,7 @@ import { requireUser } from '@/supabase/user/getUser'
 import { getUserOrganizations } from '@/lib/org/membership'
 import { getMyPendingJoinRequests } from '@/lib/org/join-requests'
 import { getOrgBySubdomain } from '@/lib/domains/store'
+import { inviteErrorText } from '@/lib/org/invite-errors'
 import { OrganizationsClient } from './organizations-client'
 
 export const dynamic = 'force-dynamic'
@@ -43,7 +44,7 @@ export default async function OrganizationsPage({ searchParams }) {
   // New users with no organization go through onboarding — but never bounce a
   // subdomain visitor (they may have other orgs) or on a read that errored.
   if (!scope && !loadError && organizations.length === 0) {
-    redirect('/onboarding')
+    redirect(inviteErrorText(params?.error) ? `/onboarding?error=${params.error}` : '/onboarding')
   }
 
   // When pinned to an org the viewer belongs to, show only that one.

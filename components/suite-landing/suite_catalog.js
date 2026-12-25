@@ -50,14 +50,6 @@ export const SUITE_APPS = [
     available: true,
   }),
   app({
-    id: "docs",
-    name: "Docs",
-    hue: "yellow",
-    tagline: "Send it, sign it, file it.",
-    features: ["E-signatures", "Signing order", "Audit trail"],
-    available: false,
-  }),
-  app({
     id: "forms",
     name: "Forms",
     hue: "emerald",

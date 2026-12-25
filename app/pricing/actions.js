@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { getUser } from "@/supabase/user/getUser";
 import { getStripe, isStripeConfigured } from "@/lib/stripe/server";
-import { products as PRODUCT_CATALOG } from "@/lib/pricing/plans";
+import { cleanMetrics, products as PRODUCT_CATALOG } from "@/lib/pricing/plans";
 import { getLivePricing } from "@/lib/pricing/queries";
 import { recordPendingCheckout } from "@/lib/billing/store";
 import { getOrgEntitlements } from "@/lib/billing/entitlements";
@@ -37,20 +37,15 @@ export async function createCheckoutAction(payload = {}) {
 
   if (!isStripeConfigured()) return { error: "stripe_unconfigured" };
 
-  const { planId, selectedProducts = [], metrics = {}, isYearly = false, organizationId = null, pricingVersionId = null } = payload;
+  const { planId, selectedProducts = [], isYearly = false, organizationId = null, pricingVersionId = null } = payload;
+
+  const metrics = cleanMetrics(payload.metrics);
 
   // Never guess a price: an unreadable version refuses the checkout, and a buyer looking at an older version refreshes instead of being charged a total they didn't see.
   const pricing = await getLivePricing();
   if (!pricing) return { error: "session_failed" };
   if (pricingVersionId !== pricing.versionId) return { error: "price_changed" };
   const { computeEstimate, getPlanRank, yearlyMultiplier } = pricing;
-
-  // Coming-soon catalog items aren't purchasable yet — drop them so a tampered
-  // payload can't buy an unbuilt add-on (e.g. the "Own domain" product).
-  const COMING_SOON = new Set(pricing.products.filter((p) => p.comingSoon).map((p) => p.id));
-  const purchasableProducts = (Array.isArray(selectedProducts) ? selectedProducts : []).filter(
-    (id) => !COMING_SOON.has(id),
-  );
 
   // Validate org membership through the user's own (RLS-scoped) client: a select
   // that returns the row proves the user belongs to it. metadata is fetched too
@@ -66,8 +61,15 @@ export async function createCheckoutAction(payload = {}) {
   if (!org) return { error: "invalid_org" };
 
   const entitlements = getOrgEntitlements(org);
-  // The free beta is no floor: upgrading from it is a fresh purchase.
-  const hasPaidPlan = entitlements.hasSubscription && !entitlements.isBeta;
+  // The free plan and a trial are no floor: buying from either is a fresh purchase.
+  const { hasPaidPlan } = entitlements;
+
+  // Coming-soon and retired catalog items aren't on sale, so they're dropped unless this org already bought them.
+  const owned = new Set(hasPaidPlan ? entitlements.unlockedProducts : []);
+  const NOT_ON_SALE = new Set(pricing.products.filter((p) => p.comingSoon || p.retired).map((p) => p.id));
+  const purchasableProducts = (Array.isArray(selectedProducts) ? selectedProducts : []).filter(
+    (id) => !NOT_ON_SALE.has(id) || owned.has(id),
+  );
 
   // No downgrades: the plan tier, every previously-owned product, and every
   // previously-purchased metric floor must all be present in this submission.
@@ -76,7 +78,7 @@ export async function createCheckoutAction(payload = {}) {
     const missingOwnedProduct = entitlements.unlockedProducts.some((id) => !purchasableProducts.includes(id));
     if (missingOwnedProduct) return { error: "downgrade_blocked" };
     const belowMetricFloor = Object.entries(entitlements.currentMetrics || {}).some(
-      ([key, ownedValue]) => Number(metrics?.[key]) < Number(ownedValue),
+      ([key, ownedValue]) => !(Number(metrics[key]) >= Number(ownedValue)),
     );
     if (belowMetricFloor) return { error: "downgrade_blocked" };
   }
@@ -147,8 +149,9 @@ export async function createCheckoutAction(payload = {}) {
 
     // Record a pending payment + purchase keyed by the session id. The webhook
     // / success-page finalizer flips these to paid/completed and sets the plan.
-    // Best-effort: a logging failure must not block the user reaching Stripe.
-    await recordPendingCheckout({
+    // Nobody is sent to pay for an order that couldn't be saved here, because
+    // nothing could turn that payment into a plan.
+    const recorded = await recordPendingCheckout({
       userId: user.id,
       sessionId: session.id,
       amountCents,
@@ -161,6 +164,12 @@ export async function createCheckoutAction(payload = {}) {
       customerEmail: user.email || null,
       pricingVersionId: pricing.versionId,
     });
+    if (!recorded) {
+      await stripe.checkout.sessions.expire(session.id).catch((error) => {
+        console.error("[pricing.checkout.expire]", error?.message || error);
+      });
+      return { error: "session_failed" };
+    }
 
     return { url: session.url };
   } catch (error) {

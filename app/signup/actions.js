@@ -1,17 +1,8 @@
 'use server'
 
-import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
-
-// Best-effort origin for the email confirmation redirect, derived from the
-// incoming request (works across localhost / preview / prod without an env var).
-async function requestOrigin() {
-  const h = await headers()
-  const host = h.get('x-forwarded-host') || h.get('host')
-  const proto = h.get('x-forwarded-proto') || 'https'
-  return host ? `${proto}://${host}` : ''
-}
+import { requestOrigin } from '@/lib/auth/request-origin'
 
 // Sign-up returns a result object so the form can branch between two outcomes:
 //  - session present  → email confirmation is off; the user is logged in now.

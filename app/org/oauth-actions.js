@@ -9,6 +9,7 @@ import {
   upsertProvider,
   setProviderEnabled,
   softDeleteProvider,
+  refreshVerifiedDomains,
   resolveDiscovery,
   maskProvider,
 } from '@/lib/oauth/providers'
@@ -92,6 +93,20 @@ export async function saveOrgOAuthProviderAction(organizationId, config = {}) {
 
   const provider = await upsertProvider(auth.org.id, cfg)
   if (!provider) return { ok: false, error: 'Could not save the provider.' }
+  const checked = await refreshVerifiedDomains(provider)
+
+  revalidatePath(ORG_ROUTE)
+  return { ok: true, provider: maskProvider(checked || provider) }
+}
+
+// Looks up the DNS records that prove the org owns its email domains; SSO only signs in emails on the ones that pass.
+export async function checkOrgOAuthDomainsAction(organizationId) {
+  const supabase = await createClient()
+  const auth = await authorizeOrgOwner(supabase, organizationId)
+  if (!auth.ok) return auth
+
+  const provider = await refreshVerifiedDomains(await getProvider(auth.org.id))
+  if (!provider) return { ok: false, error: 'Could not check the records.' }
 
   revalidatePath(ORG_ROUTE)
   return { ok: true, provider: maskProvider(provider) }
@@ -101,6 +116,10 @@ export async function setOrgOAuthEnabledAction(organizationId, enabled) {
   const supabase = await createClient()
   const auth = await authorizeOrgOwner(supabase, organizationId)
   if (!auth.ok) return auth
+
+  if (enabled && !(await getProvider(auth.org.id))?.verifiedDomains.length) {
+    return { ok: false, error: 'Verify at least one email domain before turning on SSO.' }
+  }
 
   const ok = await setProviderEnabled(auth.org.id, enabled)
   if (!ok) return { ok: false, error: 'Could not update the provider.' }

@@ -3,6 +3,8 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { requireUser } from "@/supabase/user/getUser";
+import { isContentEditor } from "@/lib/studio/access";
+import { StudioNoAccess } from "@/components/content-studio/studio-shell";
 import { getPoolSnapshot } from "@/lib/filestore/stats";
 import { getRules, getApiKeys, getNodes } from "@/lib/filestore/queries";
 import { DRIVER_CATALOG, builtinCatalog } from "@/lib/filestore/drivers";
@@ -18,6 +20,14 @@ export const metadata = {
 export default async function AdminStoragePage() {
   const supabase = await createClient();
   await requireUser(supabase, "/login?next=/admin/storage");
+  if (!(await isContentEditor(supabase))) {
+    return (
+      <StudioNoAccess
+        title="Admin is for content editors"
+        description="Only content editors can manage storage providers, files and API keys. Ask an existing editor to add your account to the content editors list."
+      />
+    );
+  }
 
   const [snapshot, rules, apiKeys] = await Promise.all([
     getPoolSnapshot(),

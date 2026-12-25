@@ -36,13 +36,15 @@ export default async function CheckoutSuccessPage({ searchParams }) {
   // Finalize here too (idempotent) so a successful payment is persisted even
   // when the Stripe webhook secret isn't configured. The webhook remains the
   // authoritative path; this is the belt-and-suspenders fallback.
+  let planSaved = false;
   if (session && paid) {
-    await completeCheckout({
+    const result = await completeCheckout({
       sessionId: session.id,
       paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : null,
       amountCents: session.amount_total,
       customerEmail: session.customer_details?.email || null,
     });
+    planSaved = result === "done";
   }
 
   const amount = session ? formatUsd(session.amount_total) : null;
@@ -65,21 +67,23 @@ export default async function CheckoutSuccessPage({ searchParams }) {
         <div className="w-full max-w-md rounded-2xl border border-border bg-surface-card p-8 text-center">
           <span
             className={`mx-auto flex size-14 items-center justify-center rounded-full border ${
-              paid
+              planSaved
                 ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                 : "border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
             }`}
           >
-            {paid ? <CheckCircle2 className="size-7" /> : <CircleAlert className="size-7" />}
+            {planSaved ? <CheckCircle2 className="size-7" /> : <CircleAlert className="size-7" />}
           </span>
 
           <h1 className="mt-6 text-2xl font-semibold tracking-tight">
-            {paid ? "Payment successful" : "Thanks for your order"}
+            {planSaved ? "Payment successful" : paid ? "Payment received" : "Thanks for your order"}
           </h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {paid
-              ? "Your payment has been processed. A receipt is on its way to your inbox."
-              : "We're confirming your payment. This can take a moment to settle."}
+            {planSaved
+              ? "Your payment has been processed and your plan is active."
+              : paid
+                ? "Your payment went through, but your plan isn't active yet. We keep trying to add it, so refresh this page in a few minutes. If it still isn't there, contact support and we'll sort it out."
+                : "We're confirming your payment. This can take a moment to settle."}
           </p>
 
           {session ? (
@@ -111,6 +115,11 @@ export default async function CheckoutSuccessPage({ searchParams }) {
           )}
 
           <div className="mt-8 flex flex-col gap-2">
+            {paid && !planSaved ? (
+              <Button asChild variant="outline" className="w-full">
+                <Link href="/contact/support">Contact support</Link>
+              </Button>
+            ) : null}
             <Button asChild className="w-full">
               <Link href="/org">
                 Go to your workspace

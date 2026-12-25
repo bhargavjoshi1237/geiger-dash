@@ -28,7 +28,6 @@ export const RELEASE_PRODUCTS = [
   { value: 'geiger-comms', label: 'Geiger Comms' },
   { value: 'geiger-content', label: 'Geiger Content' },
   { value: 'geiger-dash', label: 'Geiger Dash' },
-  { value: 'geiger-docs', label: 'Geiger Docs' },
   { value: 'geiger-events', label: 'Geiger Events' },
   { value: 'geiger-flow', label: 'Geiger Flow' },
   { value: 'geiger-forms', label: 'Geiger Forms' },
