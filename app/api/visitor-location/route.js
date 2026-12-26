@@ -1,10 +1,6 @@
-// Vercel sets these headers at its edge; locally they are missing, which c15t treats as "ask first".
+import { readVisitorLocation } from "@/lib/consent/visitor-location.mjs";
+
+// Locally there are no location headers, which c15t treats as "ask first".
 export function GET(request) {
-  return Response.json(
-    {
-      country: request.headers.get("x-vercel-ip-country") || undefined,
-      region: request.headers.get("x-vercel-ip-country-region") || undefined,
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  return Response.json(readVisitorLocation(request.headers), { headers: { "Cache-Control": "private, no-store" } });
 }
