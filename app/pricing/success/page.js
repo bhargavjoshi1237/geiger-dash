@@ -103,7 +103,7 @@ export default async function CheckoutSuccessPage({ searchParams }) {
               {email ? (
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">Receipt to</dt>
-                  <dd className="truncate font-medium">{email}</dd>
+                  <dd className="ph-no-capture truncate font-medium">{email}</dd>
                 </div>
               ) : null}
             </dl>

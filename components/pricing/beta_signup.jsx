@@ -143,12 +143,12 @@ export function BetaSignup({
             {organizations.length > 1 ? (
               <Field label="Organization" htmlFor="beta-org">
                 <Select value={orgId} onValueChange={selectOrg}>
-                  <SelectTrigger id="beta-org" className="w-full">
+                  <SelectTrigger id="beta-org" className="ph-no-capture w-full">
                     <SelectValue placeholder="Select organization" />
                   </SelectTrigger>
                   <SelectContent>
                     {organizations.map((org) => (
-                      <SelectItem key={org.id} value={org.id}>
+                      <SelectItem key={org.id} value={org.id} className="ph-no-capture">
                         {org.name}
                       </SelectItem>
                     ))}

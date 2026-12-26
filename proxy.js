@@ -34,8 +34,8 @@ export async function proxy(request) {
 export const config = {
   // `.+` leaves the bare `/` unmatched so the statically generated landing page is served straight from the CDN.
   // `[^/]+/_next/` skips the rewritten product apps' own assets (/property/_next/...) so chunks don't each hit auth.
-  // `rly/` is the PostHog relay (lib/analytics/posthog-relay.mjs): analytics hits go straight to the rewrite.
+  // `rly/` is the PostHog relay (lib/analytics/posthog-relay.mjs): analytics hits go straight to the rewrite; the location lookup needs no session.
   matcher: [
-    '/((?!rly/|_next/static|_next/image|[^/]+/_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).+)',
+    '/((?!rly/|api/visitor-location|_next/static|_next/image|[^/]+/_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).+)',
   ],
 }

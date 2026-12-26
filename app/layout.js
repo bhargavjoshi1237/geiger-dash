@@ -9,6 +9,7 @@ import { AnnouncementMount } from "@/components/announcements/announcement-mount
 import { BannerProvider, GlobalBanner } from "@geiger/ui/global-banner";
 import { Toaster } from "@geiger/ui";
 import { getActiveNotice } from "@/lib/notices/queries";
+import { ConsentMount } from "@/components/analytics/consent-mount";
 import { PublicGoogleAnalytics } from "@/components/analytics/public-google-analytics";
 
 const geistSans = Geist({
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }) {
           <PlanBanner />
           <AnnouncementMount />
           <Toaster />
+          <ConsentMount />
         </ThemeProvider>
         <PublicGoogleAnalytics />
       </body>

@@ -1,20 +1,24 @@
 import posthog from "posthog-js";
 import { POSTHOG_RELAY_PATH } from "@/lib/analytics/posthog-relay.mjs";
-import { isPublicSite } from "@/lib/analytics/public-site";
+import { onAnalyticsConsentChange } from "@/lib/analytics/consent";
+import {
+  allowsDetailedTracking,
+  applyPostHogConsent,
+  detailedTrackingConfig,
+  setDetailedTracking,
+} from "@/lib/analytics/detailed-tracking";
+import { muteGoogleAnalytics } from "@/lib/analytics/google-analytics";
 
 const token = process.env.NEXT_PUBLIC_GEIGER_POSTHOG_PROJECT_TOKEN;
 const host = process.env.NEXT_PUBLIC_GEIGER_POSTHOG_HOST;
-const gaId = process.env.NEXT_PUBLIC_GEIGER_GA_MEASUREMENT_ID;
 
-// GA's history listener fires on pushState; setting Google's opt-out flag before Next navigates keeps app pages out of GA.
-function muteGoogleAnalyticsOutsidePublicSite(pathname) {
-  if (gaId) window[`ga-disable-${gaId}`] = !isPublicSite(window.location.hostname, pathname);
-}
-
-muteGoogleAnalyticsOutsidePublicSite(window.location.pathname);
+muteGoogleAnalytics(window.location.pathname);
 
 export function onRouterTransitionStart(url) {
-  muteGoogleAnalyticsOutsidePublicSite(new URL(url, window.location.href).pathname);
+  const { pathname } = new URL(url, window.location.href);
+  muteGoogleAnalytics(pathname);
+  // Only stops here: ConsentMount restarts recording once the public page is on screen.
+  if (!allowsDetailedTracking(pathname)) setDetailedTracking(false);
 }
 
 const INTERNAL_KEY = "geiger_internal_traffic";
@@ -37,11 +41,24 @@ if (token && host && !isInternalBrowser()) {
     ui_host: host,
     defaults: "2026-01-30",
     capture_pageview: "history_change",
-    autocapture: false,
-    cookieless_mode: "always",
-    disable_session_recording: true,
+    // Cookieless until c15t allows analytics (consent-manager.jsx); "on_reject" also allows the switch that recordings need.
+    cookieless_mode: "on_reject",
+    opt_out_capturing_by_default: true,
+    ...detailedTrackingConfig(false),
+    session_recording: {
+      maskAllInputs: true,
+      maskTextSelector: "[contenteditable], [contenteditable] *",
+      blockSelector: "[data-sonner-toast], img[src^='data:'], img[src^='blob:']",
+    },
+    capture_performance: { web_vitals: false },
     disable_surveys: true,
-    advanced_disable_flags: true,
+    advanced_disable_feature_flags: true,
     person_profiles: "identified_only",
   });
 }
+
+onAnalyticsConsentChange(() => {
+  const { pathname } = window.location;
+  applyPostHogConsent(pathname);
+  muteGoogleAnalytics(pathname);
+});

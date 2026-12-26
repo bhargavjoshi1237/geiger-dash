@@ -50,7 +50,7 @@ export function SignupForm() {
           </div>
           <h1 className="text-2xl font-medium tracking-tight text-white">Check your email</h1>
           <p className="text-sm text-muted-foreground">
-            We sent a confirmation link to <span className="text-white">{email}</span>. Click it to
+            We sent a confirmation link to <span className="ph-no-capture text-white">{email}</span>. Click it to
             activate your account, then sign in.
           </p>
           <a

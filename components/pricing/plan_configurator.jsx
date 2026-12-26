@@ -724,7 +724,7 @@ export function PlanConfigurator({
           <div className="border-t border-border p-4">
             {isAuthed && organizations.length > 0 ? (
               <Select value={selectedOrgId} onValueChange={selectOrg}>
-                <SelectTrigger className="mb-2.5 w-full" aria-label="Organization to apply this plan to">
+                <SelectTrigger className="ph-no-capture mb-2.5 w-full" aria-label="Organization to apply this plan to">
                   <span className="flex min-w-0 items-center gap-1">
                     <span className="text-muted-foreground mr-2">Apply to</span>
                     <SelectValue placeholder="Select organization" />
@@ -732,7 +732,7 @@ export function PlanConfigurator({
                 </SelectTrigger>
                 <SelectContent>
                   {organizations.map((org) => (
-                    <SelectItem key={org.id} value={org.id}>
+                    <SelectItem key={org.id} value={org.id} className="ph-no-capture">
                       {org.name}
                     </SelectItem>
                   ))}

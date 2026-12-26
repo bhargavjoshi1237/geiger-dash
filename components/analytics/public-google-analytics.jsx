@@ -1,18 +1,15 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
 import { GoogleAnalytics } from "@next/third-parties/google";
-import { isPublicSite } from "@/lib/analytics/public-site";
+import { useAnalyticsConsent, useIsPublicPage } from "./use-analytics-consent";
 
 const GA_ID = process.env.NEXT_PUBLIC_GEIGER_GA_MEASUREMENT_ID;
-const noopSubscribe = () => () => {};
 
-// Loads GA4 once a visitor reaches a public page; instrumentation-client.js mutes it after a hop into the app.
+// Loads GA4 on public pages once c15t allows analytics; instrumentation-client.js mutes it after a hop into the app.
 export function PublicGoogleAnalytics() {
-  const pathname = usePathname();
-  const hostname = useSyncExternalStore(noopSubscribe, () => window.location.hostname, () => null);
+  const consent = useAnalyticsConsent();
+  const isPublic = useIsPublicPage();
 
-  if (!GA_ID || hostname === null || !isPublicSite(hostname, pathname)) return null;
+  if (!GA_ID || consent !== "granted" || !isPublic) return null;
   return <GoogleAnalytics gaId={GA_ID} />;
 }

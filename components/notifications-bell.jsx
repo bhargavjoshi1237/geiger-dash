@@ -25,7 +25,7 @@ export function NotificationsBell() {
       app="dash"
       onReceive={announce}
       onError={reportError}
-      contentClassName={PHONE_CENTERED_PANEL}
+      contentClassName={`ph-no-capture ${PHONE_CENTERED_PANEL}`}
     />
   );
 }

@@ -36,7 +36,7 @@ export function UserProfileDropdown({ user }) {
           type="button"
           className="h-8 w-8 overflow-hidden rounded-full border border-border transition-colors hover:border-border-strong"
         >
-          <Avatar className="size-full">
+          <Avatar className="ph-no-capture size-full">
             {user?.avatarUrl && (
               <CachedAvatarImage
                 src={user.avatarUrl}
@@ -72,7 +72,7 @@ export function UserProfileDropdown({ user }) {
 
           <DropdownMenuItem
             asChild
-            className="text-muted-foreground focus:bg-surface-hover focus:text-foreground cursor-pointer gap-2"
+            className="ph-no-capture text-muted-foreground focus:bg-surface-hover focus:text-foreground cursor-pointer gap-2"
           >
             <Link href={user?.id ? `/profile/${user.id}` : "/profile"}>
               <UserRound className="w-3.5 h-3.5" />

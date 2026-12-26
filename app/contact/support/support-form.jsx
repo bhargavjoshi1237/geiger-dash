@@ -78,12 +78,12 @@ export default function SupportForm({ identity }) {
 
       <Label htmlFor="message" className="block text-sm leading-6 font-normal text-muted-foreground">
         Please share any relevant information we may need to answer your question.
-        {identity?.email ? ` We'll reply to ${identity.email}.` : ""}
+        {identity?.email ? <span className="ph-no-capture"> We&apos;ll reply to {identity.email}.</span> : null}
       </Label>
       <Textarea id="message" name="message" placeholder="How do I…" rows={6} required />
 
       {files.length ? (
-        <ul className="space-y-1.5">
+        <ul className="ph-no-capture space-y-1.5">
           {files.map((file, index) => (
             <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
               <span className="truncate">{file.name}</span>

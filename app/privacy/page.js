@@ -1,4 +1,5 @@
 import { LegalPage } from "@/components/legal/legal-page";
+import { ConsentSettings } from "@/components/analytics/consent-settings";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -24,7 +25,7 @@ export default function PrivacyPage() {
     <LegalPage
       title="Privacy Policy"
       summary="This policy explains what personal data Geiger Studios processes, why we process it, who helps us provide the services, and the choices available to you."
-      updated="October 25, 2026"
+      updated="December 26, 2026"
     >
       <h2>1. Who we are</h2>
       <p>
@@ -57,7 +58,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Usage and device data:</strong> pages viewed, product and tool
           actions, referral information, browser type, device type, approximate
-          region, timestamps, diagnostics, and security logs.
+          region, timestamps, diagnostics, and security logs. While
+          analytics cookies are on, this also includes clicks, scrolling, and
+          recordings of your visits to our public pages.
         </li>
         <li>
           <strong>Communications:</strong> information included in support,
@@ -96,31 +99,61 @@ export default function PrivacyPage() {
         legitimate interests such as operating and securing the services.
       </p>
 
-      <h2>6. Analytics and cookies</h2>
+      <h2 id="analytics" className="scroll-mt-28">6. Analytics and cookies</h2>
       <p>
-        We use PostHog for limited product and traffic measurement across the
-        site and the signed-in app. Our PostHog configuration is cookieless,
-        does not persist a PostHog identifier in cookies or browser storage,
-        disables autocapture and session recording, and does not intentionally
-        send image contents, filenames, form values, or account identity with
-        its events. PostHog requests are relayed through our own domain.
+        We use PostHog to measure how the site and the signed-in app are used.
+        While analytics cookies are off, PostHog runs without cookies: it
+        counts page views and a few actions, such as completing sign-up, and
+        does not keep an identifier in your browser. PostHog requests are
+        relayed through our own domain.
       </p>
       <p>
-        On our public marketing pages (not the signed-in app) we also use Google
-        Analytics 4 to understand traffic sources and page performance. Google
-        Analytics sets first-party cookies (such as _ga) to distinguish visits
-        and processes your IP address and device information to derive
-        approximate location. You can opt out with Google&apos;s browser add-on
-        or by blocking cookies in your browser. Authentication and security
-        features may still use strictly necessary cookies.
+        Whether analytics cookies start on or off depends on where you are. In
+        places such as the European Union, the United Kingdom, India, Brazil,
+        Quebec, and California, or when we cannot tell your location, they stay
+        off until you accept. Elsewhere, including most of the United States,
+        they start on when you arrive, and you can decline in the banner or
+        below. They do not start on if your browser sends a Global Privacy
+        Control signal.
       </p>
+      <p>While analytics cookies are on:</p>
+      <ul>
+        <li>
+          PostHog stores an identifier in your browser, so we can tell that
+          several visits came from the same browser.
+        </li>
+        <li>
+          PostHog records your visits to our public pages, including the pages
+          you see, your clicks, scrolling, and mouse movement, so we can learn
+          what people look for and fix what gets in their way. We hide what you
+          type into form fields. We do not record the signed-in app or the
+          image tools.
+        </li>
+        <li>
+          Google Analytics 4 runs on our public pages, not the signed-in app. It
+          sets first-party cookies (such as _ga) and processes your IP address
+          and device information to derive approximate location.
+        </li>
+      </ul>
+      <p>
+        We do not intentionally send image contents, filenames, form values, or
+        account identity to these services. You can change your choice here at
+        any time. Authentication and security features still use strictly
+        necessary cookies.
+      </p>
+      <p>
+        We keep your choice in your browser for up to a year. As proof of
+        consent, we also store the choice, the time, your country and region,
+        and a random ID, without your name, email, or IP address.
+      </p>
+      <ConsentSettings />
 
       <h2>7. Service providers and disclosures</h2>
       <p>
         We use service providers to host and operate Geiger. These currently
         include Vercel for hosting and delivery, Supabase for authentication and
-        data services, PostHog for privacy-reduced analytics, Google for
-        website analytics on public pages, Vercel Blob or
+        data services, PostHog for analytics and recordings of public pages,
+        Google for website analytics on public pages, Vercel Blob or
         connected storage providers for files, and communication or payment
         providers when those features are used. They process data under their
         own terms and our instructions where applicable.

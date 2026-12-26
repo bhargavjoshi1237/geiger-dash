@@ -38,7 +38,7 @@ export function ForgotPasswordForm({ linkExpired = false }) {
             </div>
             <h1 className="text-2xl font-medium tracking-tight text-white">Check your email</h1>
             <p className="text-sm text-muted-foreground">
-              If <span className="break-all text-white">{email}</span> has a Geiger account, a link to choose a new
+              If <span className="ph-no-capture break-all text-white">{email}</span> has a Geiger account, a link to choose a new
               password is on its way. Open it in this browser. Nothing after a few minutes? Check your spam folder, then
               try again.
             </p>
