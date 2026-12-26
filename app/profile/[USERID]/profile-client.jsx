@@ -453,8 +453,7 @@ export function ProfileClient({ profile, billing, workspaces, invites, projectCo
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div className="flex-1">
                 <p className="font-medium">
-                  Your plan ended. Your data will be deleted in {billing.deletionDaysRemaining}{' '}
-                  {billing.deletionDaysRemaining === 1 ? 'day' : 'days'} ({formatDate(billing.deletionDate)}) unless you renew.
+                  Your plan ended. Your projects are now in read-only mode.
                 </p>
                 <Button asChild size="sm" variant="destructive" className="mt-3">
                   <Link href="/pricing">Renew plan</Link>

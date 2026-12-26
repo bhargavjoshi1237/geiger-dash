@@ -244,11 +244,7 @@ function PlanPanel({ plan, planName, planState, phase, progress, date, price, pr
           <>
             <p className="text-pretty">
               <span className="font-medium">Your plan ended on {formatDate(planState.periodEnd)}.</span>{" "}
-              <span className="text-muted-foreground">
-                Workspace data will be deleted on {formatDate(planState.deletionDate)} (
-                {planState.deletionDaysRemaining} {planState.deletionDaysRemaining === 1 ? "day" : "days"}) unless
-                you renew.
-              </span>
+              <span className="text-muted-foreground">Your projects are now in read-only mode.</span>
             </p>
             <RenewButton />
           </>

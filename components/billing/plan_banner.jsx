@@ -1,6 +1,6 @@
 "use client";
 
-// App-wide trial / data-deletion countdown banner, fixed to the bottom; resolved client-side so the root layout never reads cookies and pages can stay static.
+// App-wide trial countdown / ended-plan banner, fixed to the bottom; resolved client-side so the root layout never reads cookies and pages can stay static.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -50,9 +50,7 @@ export function PlanBanner() {
       <Banner
         tone="danger"
         icon={AlertTriangle}
-        message={`Your plan ended. Your data will be deleted in ${pluralDays(
-          state.deletionDaysRemaining,
-        )} unless you renew.`}
+        message="Your plan ended. Your projects are now in read-only mode."
         cta="Renew"
       />
     );

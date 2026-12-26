@@ -150,8 +150,6 @@ export default async function ProfilePage({ params }) {
     isTrial: planState.isTrial,
     daysRemaining: planState.daysRemaining,
     periodEnd: planState.periodEnd ? planState.periodEnd.toISOString() : null,
-    deletionDate: planState.deletionDate ? planState.deletionDate.toISOString() : null,
-    deletionDaysRemaining: planState.deletionDaysRemaining,
     totalSpent: completedPurchases.reduce((sum, purchase) => sum + (purchase.amountTotal || 0), 0),
     paymentCount: completedPurchases.length,
     // Raw ids — <ProductAccess> resolves them against the catalog itself.
