@@ -10,7 +10,7 @@ export default function Section() {
       }}
     >
       <div className="relative h-full w-full overflow-hidden rounded-lg border border-border dark:border-[#313131] shadow-2xl">
-        <PlaygroundFrame src="/flow/playground" title="Geiger Flow playground" />
+        <PlaygroundFrame src="/events/playground" title="Geiger Events playground" />
       </div>
     </div>
   );

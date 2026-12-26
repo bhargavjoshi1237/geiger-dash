@@ -6,7 +6,7 @@ import Footer from "@geiger/ui/footer";
 import { GridBackdrop } from "@/components/grid-backdrop";
 import Section from "@/components/section";
 import LandingBoardShowcase from "@/components/notes-playground/LandingBoardShowcase";
-import EventsPlaygroundShowcase from "@/components/events-playground/EventsPlaygroundShowcase";
+import FlowPlaygroundShowcase from "@/components/flow-playground/FlowPlaygroundShowcase";
 import GreyPlaygroundShowcase from "@/components/grey-playground/GreyPlaygroundShowcase";
 import PlaygroundFrame from "@/components/playground-frame";
 import BlogComponent from "@/components/blog_component";
@@ -73,7 +73,7 @@ export const metadata = {
 };
 
 export default function Home() {
-  const [notesShowcaseBg, eventsShowcaseBg, greyShowcaseBg] =
+  const [notesShowcaseBg, flowShowcaseBg, greyShowcaseBg] =
     getRandomShowcaseBackgrounds(3);
 
   return (
@@ -123,10 +123,10 @@ export default function Home() {
             title="Notes is where ideas get worked out"
             description="An infinite canvas for docs, sketches and tables, with live cursors so the whole team thinks on the same board. Drag something on this one."
           />
-          <EventsPlaygroundShowcase
-            backgroundImage={eventsShowcaseBg}
+          <FlowPlaygroundShowcase
+            backgroundImage={flowShowcaseBg}
             ctaHref="/login"
-            ctaLabel="Checkout Events"
+            ctaLabel="Checkout Flow"
           />
           <GreyPlaygroundShowcase
             backgroundImage={greyShowcaseBg}

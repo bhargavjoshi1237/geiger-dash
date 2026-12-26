@@ -6,7 +6,7 @@ import Footer from "@geiger/ui/footer";
 import { EclipseHero } from "@/components/eclipse-hero/eclipse_hero";
 import Section from "@/components/section";
 import LandingBoardShowcase from "@/components/notes-playground/LandingBoardShowcase";
-import EventsPlaygroundShowcase from "@/components/events-playground/EventsPlaygroundShowcase";
+import FlowPlaygroundShowcase from "@/components/flow-playground/FlowPlaygroundShowcase";
 import GreyPlaygroundShowcase from "@/components/grey-playground/GreyPlaygroundShowcase";
 import PlaygroundFrame from "@/components/playground-frame";
 import BlogComponent from "@/components/blog_component";
@@ -31,7 +31,7 @@ export const metadata = {
 };
 
 export default function LandingV2() {
-  const [notesShowcaseBg, eventsShowcaseBg, greyShowcaseBg] =
+  const [notesShowcaseBg, flowShowcaseBg, greyShowcaseBg] =
     getRandomShowcaseBackgrounds(3);
 
   return (
@@ -49,10 +49,10 @@ export default function LandingV2() {
             ctaHref="/login"
             ctaLabel="Checkout Notes"
           />
-          <EventsPlaygroundShowcase
-            backgroundImage={eventsShowcaseBg}
+          <FlowPlaygroundShowcase
+            backgroundImage={flowShowcaseBg}
             ctaHref="/login"
-            ctaLabel="Checkout Events"
+            ctaLabel="Checkout Flow"
           />
           <GreyPlaygroundShowcase
             backgroundImage={greyShowcaseBg}

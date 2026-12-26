@@ -8,6 +8,7 @@ import {
   setDetailedTracking,
 } from "@/lib/analytics/detailed-tracking";
 import { muteGoogleAnalytics } from "@/lib/analytics/google-analytics";
+import { isLiveSite } from "@/lib/analytics/public-site";
 
 const token = process.env.NEXT_PUBLIC_GEIGER_POSTHOG_PROJECT_TOKEN;
 const host = process.env.NEXT_PUBLIC_GEIGER_POSTHOG_HOST;
@@ -35,7 +36,7 @@ function isInternalBrowser() {
   }
 }
 
-if (token && host && !isInternalBrowser()) {
+if (token && host && isLiveSite(window.location.hostname) && !isInternalBrowser()) {
   posthog.init(token, {
     api_host: POSTHOG_RELAY_PATH,
     ui_host: host,
