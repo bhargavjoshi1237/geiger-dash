@@ -198,13 +198,13 @@ importers:
         version: 3.2.2(react@19.2.3)
       '@geiger/notify':
         specifier: github:bhargavjoshi1237/geiger-notify#9c99355bb1f3cde790da6f835d8a5fc942d1cb18
-        version: https://codeload.github.com/bhargavjoshi1237/geiger-notify/tar.gz/9c99355bb1f3cde790da6f835d8a5fc942d1cb18(@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788(bba6e5668ed9d4ec60fa6dd52f29532c))(@supabase/supabase-js@2.117.2)(lucide-react@0.564.0(react@19.2.3))(react@19.2.3)
+        version: https://codeload.github.com/bhargavjoshi1237/geiger-notify/tar.gz/9c99355bb1f3cde790da6f835d8a5fc942d1cb18(@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797(bba6e5668ed9d4ec60fa6dd52f29532c))(@supabase/supabase-js@2.117.2)(lucide-react@0.564.0(react@19.2.3))(react@19.2.3)
       '@geiger/orm':
         specifier: github:bhargavjoshi1237/geiger-orm#master
         version: https://codeload.github.com/bhargavjoshi1237/geiger-orm/tar.gz/b80e82ce40f10e59742a8e19a8178d1f39a5f817
       '@geiger/ui':
-        specifier: github:bhargavjoshi1237/geiger-ui#46be6719c79cee01d0fcbafdf76990cdad32b788
-        version: https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788(bba6e5668ed9d4ec60fa6dd52f29532c)
+        specifier: github:bhargavjoshi1237/geiger-ui#961fd145b6df5d0a13ada15cc8ef677e95e9d797
+        version: https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797(bba6e5668ed9d4ec60fa6dd52f29532c)
       '@modelcontextprotocol/server':
         specifier: ^2.4.0
         version: 2.4.0
@@ -693,8 +693,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788':
-    resolution: {gitHosted: true, integrity: sha512-DzeYgfbsgIsFjXkZV7hFVqaolcHrrNa/hbksvbMwbv8pNWu7gjLx17k4nOuWgnYiyHRO0Ico1g9//H/9n3BUng==, tarball: https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788}
+  '@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797':
+    resolution: {gitHosted: true, integrity: sha512-bMqw7p7cgsJnrPhjY3PIuXZCnLrLSeQ2Y2SyoI6KNg/SJiBbLVvza8rWMuI+CL9x6kXIqIW2LworX2UESd3xjw==, tarball: https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797}
     version: 0.2.0
     peerDependencies:
       '@radix-ui/react-slider': '>=1.2.0'
@@ -5021,9 +5021,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.11': {}
 
-  '@geiger/notify@https://codeload.github.com/bhargavjoshi1237/geiger-notify/tar.gz/9c99355bb1f3cde790da6f835d8a5fc942d1cb18(@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788(bba6e5668ed9d4ec60fa6dd52f29532c))(@supabase/supabase-js@2.117.2)(lucide-react@0.564.0(react@19.2.3))(react@19.2.3)':
+  '@geiger/notify@https://codeload.github.com/bhargavjoshi1237/geiger-notify/tar.gz/9c99355bb1f3cde790da6f835d8a5fc942d1cb18(@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797(bba6e5668ed9d4ec60fa6dd52f29532c))(@supabase/supabase-js@2.117.2)(lucide-react@0.564.0(react@19.2.3))(react@19.2.3)':
     optionalDependencies:
-      '@geiger/ui': https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788(bba6e5668ed9d4ec60fa6dd52f29532c)
+      '@geiger/ui': https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797(bba6e5668ed9d4ec60fa6dd52f29532c)
       '@supabase/supabase-js': 2.117.2
       lucide-react: 0.564.0(react@19.2.3)
       react: 19.2.3
@@ -5035,7 +5035,7 @@ snapshots:
     transitivePeerDependencies:
       - pg-native
 
-  '@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/46be6719c79cee01d0fcbafdf76990cdad32b788(bba6e5668ed9d4ec60fa6dd52f29532c)':
+  '@geiger/ui@https://codeload.github.com/bhargavjoshi1237/geiger-ui/tar.gz/961fd145b6df5d0a13ada15cc8ef677e95e9d797(bba6e5668ed9d4ec60fa6dd52f29532c)':
     dependencies:
       class-variance-authority: 0.7.1
       clsx: 2.1.1

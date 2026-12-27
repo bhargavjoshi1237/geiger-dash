@@ -93,7 +93,7 @@ export function OrganizationProjectsClient({
                 onChange={setSearch}
                 placeholder="Search Projects"
                 label="Search projects"
-                className="-mr-1"
+                className="-mr-1 has-[input]:mr-0"
                 inputClassName="focus-visible:border-input focus-visible:ring-0"
               />
             </div>

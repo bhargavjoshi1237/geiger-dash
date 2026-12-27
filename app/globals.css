@@ -380,6 +380,16 @@
   text-underline-offset: 3px;
 }
 
+/* Pages with the suite header always show the scrollbar, so the bar sits in the same place on short and long pages. Dialogs still remove it (scrollbar-gutter would shift short pages when one opens). */
+html:has([data-suite-header]):not(:has(body[data-scroll-locked])) {
+  overflow-y: scroll;
+}
+
+/* An open dialog removes the scrollbar; pad the fixed bar by its width so it stays put. */
+body[data-scroll-locked] [data-suite-header] > header {
+  padding-right: var(--removed-body-scroll-bar-size, 0px);
+}
+
 /* Dark popups share the page surface, like the profile menu; dialogs keep the raised one. */
 .dark
   :is(

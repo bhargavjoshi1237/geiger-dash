@@ -7,7 +7,7 @@ import { avatarUrlForUser } from "@/lib/avatar-url";
 // Resolves the session, then hands the shared SuiteHeader a ready-made profile
 // slot. Layout, mega menu, and theme toggle live in @geiger/ui so every
 // product's landing header stays identical.
-export async function Header({ megaMenue = true }) {
+export async function Header() {
   const supabase = await createClient();
   const user = await getUser(supabase);
   const userId = user?.id;
@@ -25,5 +25,5 @@ export async function Header({ megaMenue = true }) {
     />
   ) : null;
 
-  return <DashSuiteHeader userId={userId} profile={profile} megaMenu={megaMenue} />;
+  return <DashSuiteHeader userId={userId} profile={profile} />;
 }

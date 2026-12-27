@@ -60,7 +60,7 @@ export default async function OrganizationsPage({ searchParams }) {
   return (
     <div className="geiger-flow-palette flex min-h-screen w-full flex-col overflow-x-clip bg-background text-foreground">
       <GridBackdrop variant="subtle" />
-      <Header megaMenue={false} />
+      <Header />
       <OrganizationsClient
         organizations={visibleOrganizations}
         userId={user.id}

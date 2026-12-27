@@ -48,18 +48,19 @@ export function ProductPicker({ picker }) {
   const { search, filteredProducts, offeredProducts, selectableProducts, selected, allSelected } = picker;
 
   return (
-    <section className="space-y-2">
-      <div className="flex h-9 items-center gap-3">
+    <section className="space-y-3">
+      {/* As tall as the open search field, so opening it never crowds or moves the list. */}
+      <div className="group/picker flex h-[42px] items-center gap-3">
         <h3 className="text-xs font-medium text-muted-foreground">Products</h3>
         <span className="text-xs tabular-nums text-muted-foreground">
           {selected.length} of {offeredProducts.length}
         </span>
-        <div className="ml-auto flex min-w-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 items-center gap-2">
           {selectableProducts.length > 1 && !search && (
             <button
               type="button"
               onClick={picker.toggleAll}
-              className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:group-has-[input[type=search]]/picker:hidden"
             >
               {allSelected ? "Clear all" : "Select all"}
             </button>
@@ -71,7 +72,7 @@ export function ProductPicker({ picker }) {
               onChange={picker.setSearch}
               placeholder="Search products"
               label="Search products"
-              className="-mr-2"
+              className="-mr-2 has-[input]:mr-0"
               inputClassName="focus-visible:border-input focus-visible:ring-0"
             />
           </div>

@@ -6,7 +6,7 @@ import { avatarUrlForUser } from "@/lib/avatar-url";
 import { useSessionUser } from "@/lib/hooks/use-session-user";
 
 // Client twin of <Header /> for statically rendered pages: resolves the session in the browser so the page can be served from the CDN.
-export function SessionHeader({ megaMenue = true }) {
+export function SessionHeader() {
   const user = useSessionUser();
   const userId = user?.id ?? null;
 
@@ -23,5 +23,5 @@ export function SessionHeader({ megaMenue = true }) {
     />
   ) : null;
 
-  return <DashSuiteHeader userId={userId} profile={profile} megaMenu={megaMenue} />;
+  return <DashSuiteHeader userId={userId} profile={profile} />;
 }
