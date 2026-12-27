@@ -32,7 +32,7 @@ async function requestOrigin() {
 
 export async function createOrganizationAction(formData) {
   const supabase = await createClient()
-  const user = await requireUser(supabase)
+  await requireUser(supabase)
 
   const name = cleanText(formData.get('name'))
   const description = cleanText(formData.get('description'))
@@ -43,22 +43,17 @@ export async function createOrganizationAction(formData) {
     redirect(`${ORG_ROUTE}?error=missing_required`)
   }
 
-  const { error } = await supabase.from('organizations').insert({
-    name,
-    description,
-    country,
-    phone,
-    created_by: user.id,
-    owner: user.id,
-    created_at: new Date().toISOString(),
-    is_active: true,
-    metadata: {
-      members: [user.id],
-    },
-  })
+  // The RPC also adds the owner's membership row, which every app reads their role from, and the organization's address.
+  const { data, error } = await supabase.rpc('create_organization', { p_name: name, p_description: description })
+  const organizationId = (Array.isArray(data) ? data[0] : data)?.id
 
-  if (error) {
-    redirect(`${ORG_ROUTE}?error=${encodeURIComponent(error.message)}`)
+  if (error || !organizationId) {
+    redirect(`${ORG_ROUTE}?error=${encodeURIComponent(error?.message || 'Could not create the organization.')}`)
+  }
+
+  if (country || phone) {
+    const { error: detailsError } = await supabase.from('organizations').update({ country, phone }).eq('id', organizationId)
+    if (detailsError) console.error('[org.create] details', detailsError.message)
   }
 
   revalidatePath(ORG_ROUTE)
