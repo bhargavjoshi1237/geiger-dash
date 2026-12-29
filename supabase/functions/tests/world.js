@@ -42,6 +42,17 @@ export async function database() {
   };
 }
 
+// Rebuilds ai.plan_state with a clock the test sets, to look at dates other than today.
+export async function planClock(t) {
+  const { definition } = await t.row("select pg_get_functiondef('ai.plan_state(uuid)'::regprocedure) as definition");
+  await t.db.exec("set timezone = 'UTC'; create function public.test_now() returns timestamptz language sql stable as $$ select current_setting('test.now')::timestamptz $$");
+  await t.db.exec(definition.replaceAll("now()", "public.test_now()"));
+  return async (time) => {
+    await t.db.exec(`set test.now = '${new Date(time).toISOString()}'`);
+    return t.row("select * from ai.plan_state($1)", [ORG]);
+  };
+}
+
 export const inDays = (days) => new Date(Date.now() + days * 86400000).toISOString();
 export const paid = (planKey, days = 20, more = {}) => ({ planKey, status: "active", billingInterval: "month", currentPeriodEnd: inDays(days), ...more });
 

@@ -211,10 +211,10 @@ begin
   -- Plans bought before snapshots existed were sold with these amounts.
   v_sold := coalesce(ai.num(v_sub->'planSnapshot'->'aiAllowance'), case v_key when 'basic' then 50 when 'plus' then 200 when 'pro' then 300 else 0 end);
 
-  -- Months are counted back from the plan's end, so a yearly plan refills monthly on the same day.
   if v_end is null then
     v_end := date_trunc('month', now()) + interval '1 month';
-  else
+  -- A yearly plan refills monthly: months are counted back from its end, so it is always the same day. A monthly plan is one allowance.
+  elsif v_sub->>'billingInterval' = 'year' then
     while v_end - make_interval(months => v_months + 1) > now() loop
       v_months := v_months + 1;
     end loop;

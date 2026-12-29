@@ -4,7 +4,7 @@ import { refusal } from "../ai-gateway/http.js";
 import { readAnthropic, streamAnthropic } from "../ai-gateway/providers/anthropic.js";
 import { readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
 import { supabaseApi } from "../ai-gateway/supabase_api.js";
-import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, PROJECT, provider } from "./world.js";
+import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, planClock, PROJECT, provider } from "./world.js";
 
 const KEYS = { AI_KEY_ANTHROPIC: "key-a", AI_KEY_DEEPSEEK: "key-d", OTHER_SECRET: "never" };
 const env = { get: (name) => KEYS[name], names: () => Object.keys(KEYS) };
@@ -497,6 +497,21 @@ test("a yearly plan refills monthly, on the day it ends", async () => {
   const end = new Date(inDays(200));
   assert(new Date(resetsAt) > new Date() && new Date(resetsAt) < new Date(inDays(32)));
   assert(Math.abs(new Date(resetsAt).getUTCDate() - end.getUTCDate()) <= 3);
+  await t.close();
+});
+
+test("a monthly plan is one allowance, through February too, and a yearly one is twelve", async () => {
+  const t = await setup();
+  const at = await planClock(t);
+  const allowances = async (billingInterval, bought, days) => {
+    const start = Date.parse(bought);
+    await t.plan({ planKey: "pro", status: "active", billingInterval, currentPeriodEnd: new Date(start + days * 86400000).toISOString() });
+    const periods = new Set();
+    for (let hour = 1; hour < days * 24; hour += 6) periods.add((await at(start + hour * 3600000)).period_end.toISOString());
+    return periods.size;
+  };
+  for (const bought of ["2027-01-31T10:00:00Z", "2027-02-01T10:00:00Z", "2027-02-10T10:00:00Z", "2028-02-05T10:00:00Z", "2027-06-10T10:00:00Z"]) assertEquals(await allowances("month", bought, 30), 1, bought);
+  for (const bought of ["2027-02-01T10:00:00Z", "2028-01-15T10:00:00Z"]) assertEquals(await allowances("year", bought, 365), 12, bought);
   await t.close();
 });
 
