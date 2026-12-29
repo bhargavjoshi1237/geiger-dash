@@ -139,6 +139,30 @@ test("a person who leaves the organization is refused on the next step", async (
   await t.close();
 });
 
+test("AI is open to exactly the people the organization counts as members", async () => {
+  const t = await setup();
+  const [creator, member, listed] = ["a3", "a4", "a5"].map((end) => `00000000-0000-0000-0000-0000000000${end}`);
+  await t.db.query("update public.organizations set created_by = $1, metadata = metadata || jsonb_build_object('members', jsonb_build_array($2::text))", [creator, listed]);
+  await t.db.query("insert into public.organization_users values ($1, $2, 'Member')", [ORG, member]);
+  const answers = async () => {
+    const list = [];
+    for (const person of [OWNER, creator, member, listed, OUTSIDER, null]) {
+      await t.db.exec(`set test.uid = '${person ?? ""}'`);
+      const { ours, theirs } = await t.row("select ai.is_member($1, $2) as ours, public.is_org_member($1) as theirs", [ORG, person]);
+      assertEquals(ours, theirs, `${person}`);
+      list.push(ours);
+    }
+    return list;
+  };
+  assertEquals(await answers(), [true, true, true, true, false, false]);
+  assert((await t.open("listed", { user_id: listed })).sessionId);
+  await t.db.exec("update public.organizations set metadata = '{\"members\": \"everyone\"}'");
+  assertEquals(await answers(), [true, true, true, false, false, false]);
+  await t.db.exec("update public.organizations set deleted_at = now()");
+  assertEquals(await answers(), [false, false, false, false, false, false]);
+  await t.close();
+});
+
 test("no plan, an ended plan and an empty balance call no model", async () => {
   for (const plan of [{}, paid("pro", -1), { ...paid("basic"), status: "canceled" }]) {
     const t = await setup({ plan });

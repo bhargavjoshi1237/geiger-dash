@@ -158,10 +158,15 @@ create or replace function ai.num(p_value jsonb) returns numeric language sql im
   select case when jsonb_typeof(p_value) = 'number' then (p_value #>> '{}')::numeric end
 $$;
 
+-- The same people public.is_org_member accepts, for a person named by the caller.
 create or replace function ai.is_member(p_org uuid, p_user uuid) returns boolean language sql stable security definer set search_path = '' as $$
-  select p_user is not null and (
-    exists (select 1 from public.organizations o where o.id = p_org and o.deleted_at is null and p_user in (o.owner, o.created_by))
-    or exists (select 1 from public.organization_users ou where ou.organization = p_org and ou."user" = p_user)
+  select p_user is not null and exists (
+    select 1 from public.organizations o
+     where o.id = p_org and o.deleted_at is null and (
+       p_user in (o.owner, o.created_by)
+       or (jsonb_typeof(o.metadata->'members') = 'array' and (o.metadata->'members') ? p_user::text)
+       or exists (select 1 from public.organization_users ou where ou.organization = o.id and ou."user" = p_user)
+     )
   )
 $$;
 

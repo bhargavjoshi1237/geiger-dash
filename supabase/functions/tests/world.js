@@ -15,13 +15,17 @@ create table public.organizations (id uuid primary key, owner uuid, created_by u
 create table public.organization_users (organization uuid, "user" uuid, role text);
 create table public.organization_project (project uuid, organisition uuid);
 create table public.pricing_versions (id uuid default gen_random_uuid(), config jsonb, created_at timestamptz default now());
-create function public.is_org_member(o uuid) returns boolean language sql stable as $$ select exists (select 1 from public.organizations where id = o and owner = auth.uid()) $$;
 `;
+
+const migration = (name) => Deno.readTextFile(new URL(`../../migrations/${name}.sql`, import.meta.url));
 
 export async function database() {
   const db = new PGlite();
   await db.exec(BASE);
-  const file = await Deno.readTextFile(new URL("../../migrations/20261230100000_ai_credits.sql", import.meta.url));
+  // The real membership rule, from the migration that owns it.
+  const [isOrgMember] = (await migration("20261223080230_org_admins_transfer_leave_delete")).match(/create or replace function public\.is_org_member[\s\S]*?\$\$;/);
+  await db.exec(isOrgMember);
+  const file = await migration("20261230100000_ai_credits");
   const [up, down] = file.split("-- @up")[1].split("-- @down");
   await db.exec(up);
   await db.exec(up);
