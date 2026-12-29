@@ -1,31 +1,15 @@
 "use server";
 
-import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { getUser } from "@/supabase/user/getUser";
-import { getStripe, isStripeConfigured } from "@/lib/stripe/server";
+import { isStripeConfigured } from "@/lib/stripe/server";
 import { cleanMetrics, products as PRODUCT_CATALOG } from "@/lib/pricing/plans";
 import { getLivePricing } from "@/lib/pricing/queries";
-import { recordPendingCheckout } from "@/lib/billing/store";
+import { getBuyerOrganization, openCheckout } from "@/lib/billing/checkout";
 import { getOrgEntitlements } from "@/lib/billing/entitlements";
 import { quoteCheckout } from "@/lib/billing/quote";
 
 const PRODUCT_NAMES = new Map(PRODUCT_CATALOG.map((p) => [p.id, p.name]));
-
-// Resolve the absolute origin for Stripe success/cancel redirects. Prefer the
-// live request host (so preview deployments work), fall back to the configured
-// app URL, then localhost for dev.
-async function resolveOrigin() {
-  const h = await headers();
-  const origin = h.get("origin");
-  if (origin) return origin;
-  const host = h.get("x-forwarded-host") || h.get("host");
-  if (host) {
-    const proto = h.get("x-forwarded-proto") || "https";
-    return `${proto}://${host}`;
-  }
-  return process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-}
 
 // Creates a one-time Checkout Session for the configured plan. The total is
 // recomputed here from the same pricing module the UI uses — the client-sent
@@ -48,17 +32,8 @@ export async function createCheckoutAction(payload = {}) {
   if (pricingVersionId !== pricing.versionId) return { error: "price_changed" };
   const { getPlanRank } = pricing;
 
-  // Validate org membership through the user's own (RLS-scoped) client: a select
-  // that returns the row proves the user belongs to it. metadata is fetched too
-  // so entitlements (current plan/products/metrics) can be re-derived here —
-  // the client's view of "what's already owned" is never trusted.
-  if (!organizationId) return { error: "invalid_org" };
-  const { data: org } = await supabase
-    .from("organizations")
-    .select("id, metadata")
-    .eq("id", organizationId)
-    .is("deleted_at", null)
-    .maybeSingle();
+  // metadata comes with it, so what the org already owns is derived here and the client's view of it is never trusted.
+  const org = await getBuyerOrganization(supabase, organizationId);
   if (!org) return { error: "invalid_org" };
 
   const entitlements = getOrgEntitlements(org);
@@ -97,71 +72,29 @@ export async function createCheckoutAction(payload = {}) {
     ? `${descriptionPrefix}${selectedPlan.name} foundation · ${productList.join(", ")}`
     : `${descriptionPrefix}${selectedPlan.name} foundation`;
 
-  try {
-    const stripe = getStripe();
-    const origin = await resolveOrigin();
-
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      customer_email: user.email || undefined,
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: "usd",
-            unit_amount: amountCents,
-            product_data: {
-              name: `Geiger ${selectedPlan.name} (${interval}ly estimate)`,
-              description,
-            },
-          },
-        },
-      ],
-      // Surfaced back to us on the webhook / success page so a payment can be
-      // tied to the account and the configured plan.
-      metadata: {
-        userId: user.id,
-        organizationId,
-        planId: selectedPlan.id,
-        billing: interval,
-        products: productList.join(","),
-        estimateUsd: String(amountCents / 100),
-        isUpgrade: String(hasPaidPlan),
-      },
-      success_url: `${origin}/pricing/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/pricing?checkout=canceled`,
-    });
-
-    if (!session?.url) return { error: "session_failed" };
-
-    // Record a pending payment + purchase keyed by the session id. The webhook
-    // / success-page finalizer flips these to paid/completed and sets the plan.
-    // Nobody is sent to pay for an order that couldn't be saved here, because
-    // nothing could turn that payment into a plan.
-    const recorded = await recordPendingCheckout({
-      userId: user.id,
-      sessionId: session.id,
-      amountCents,
-      currency: "usd",
+  // The metadata ties the payment to the plan on the webhook and the success page.
+  return openCheckout({
+    user,
+    amountCents,
+    name: `Geiger ${selectedPlan.name} (${interval}ly estimate)`,
+    description,
+    metadata: {
+      planId: selectedPlan.id,
+      billing: interval,
+      products: productList.join(","),
+      estimateUsd: String(amountCents / 100),
+      isUpgrade: String(hasPaidPlan),
+    },
+    successPath: "/pricing/success?session_id={CHECKOUT_SESSION_ID}",
+    cancelPath: "/pricing?checkout=canceled",
+    order: {
+      organizationId,
       planKey: selectedPlan.id,
       billingInterval: interval,
       products: productIds,
       metrics,
-      organizationId,
-      customerEmail: user.email || null,
       pricingVersionId: pricing.versionId,
       periodEnd,
-    });
-    if (!recorded) {
-      await stripe.checkout.sessions.expire(session.id).catch((error) => {
-        console.error("[pricing.checkout.expire]", error?.message || error);
-      });
-      return { error: "session_failed" };
-    }
-
-    return { url: session.url };
-  } catch (error) {
-    console.error("[pricing.checkout]", error?.message || error);
-    return { error: "session_failed" };
-  }
+    },
+  });
 }

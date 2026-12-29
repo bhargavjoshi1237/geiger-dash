@@ -4,8 +4,7 @@ import { Header } from "@/components/header";
 import Footer from "@geiger/ui/footer";
 import { GridBackdrop } from "@/components/grid-backdrop";
 import { Button } from "@geiger/ui";
-import { getStripe, isStripeConfigured } from "@/lib/stripe/server";
-import { completeCheckout } from "@/lib/billing/store";
+import { finishCheckout, readCheckout } from "@/lib/billing/checkout";
 import { CheckoutCompletedTracker } from "@/components/pricing/checkout_completed_tracker";
 
 export const dynamic = "force-dynamic";
@@ -16,37 +15,16 @@ function formatUsd(amountCents) {
   );
 }
 
-async function retrieveSession(sessionId) {
-  if (!sessionId || !isStripeConfigured()) return null;
-  try {
-    const stripe = getStripe();
-    return await stripe.checkout.sessions.retrieve(sessionId);
-  } catch (error) {
-    console.error("[pricing.success]", error?.message || error);
-    return null;
-  }
-}
-
 export default async function CheckoutSuccessPage({ searchParams }) {
   const params = await searchParams;
-  const sessionId = typeof params?.session_id === "string" ? params.session_id : null;
-  const session = await retrieveSession(sessionId);
+  const session = await readCheckout(params?.session_id);
 
   const paid = session?.payment_status === "paid";
 
   // Finalize here too (idempotent) so a successful payment is persisted even
   // when the Stripe webhook secret isn't configured. The webhook remains the
   // authoritative path; this is the belt-and-suspenders fallback.
-  let planSaved = false;
-  if (session && paid) {
-    const result = await completeCheckout({
-      sessionId: session.id,
-      paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : null,
-      amountCents: session.amount_total,
-      customerEmail: session.customer_details?.email || null,
-    });
-    planSaved = result === "done";
-  }
+  const planSaved = paid && (await finishCheckout(session)) === "done";
 
   const amount = session ? formatUsd(session.amount_total) : null;
   const email = session?.customer_details?.email || null;
