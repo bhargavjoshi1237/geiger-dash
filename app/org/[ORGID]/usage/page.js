@@ -3,10 +3,14 @@ import { ArrowLeft } from 'lucide-react'
 import { Header } from '@/components/header'
 import Footer from '@geiger/ui/footer'
 import { GridBackdrop } from '@/components/grid-backdrop'
+import { titleCaseId } from '@/components/billing/product-access'
 import { getOrganizationProjects } from '@/lib/org/projects'
 import { getOrganizationUsage } from '@/lib/org/usage'
+import { creditsPath } from '@/lib/billing/credit_packs'
+import { creditView } from '@/lib/billing/credit_view'
+import { getAiCredits } from '@/lib/billing/credits'
 import { getOrgEntitlements } from '@/lib/billing/entitlements'
-import { withoutRetiredApps } from '@/lib/pricing/plans'
+import { products as PRODUCT_CATALOG, withoutRetiredApps } from '@/lib/pricing/plans'
 import { getPricing } from '@/lib/pricing/queries'
 import { AVAILABLE_PRODUCT_APPS, PRODUCT_APPS } from '@/lib/org/product-apps'
 import { UsageScreen } from './usage-screen'
@@ -16,6 +20,8 @@ export const dynamic = 'force-dynamic'
 const APP_HREFS = new Map(AVAILABLE_PRODUCT_APPS.map((app) => [app.id, app.href]))
 
 const UNAVAILABLE_APPS = new Set(PRODUCT_APPS.filter((app) => app.available === false).map((app) => app.id))
+
+const APP_NAMES = new Map(PRODUCT_CATALOG.map((product) => [product.id, product.name]))
 
 const finiteOrNull = (value) => (Number.isFinite(value) ? value : null)
 
@@ -42,11 +48,23 @@ function listProducts(pricing, unlockedIds) {
     .filter((product) => product.owned || product.onSale)
 }
 
+// The measured balance ready to show, or null when there isn't one.
+function measuredCredits(balance, organizationId) {
+  if (!balance?.active) return null
+  const view = creditView(balance)
+  return {
+    ...view,
+    buyHref: creditsPath(organizationId),
+    recent: view.recent.map(({ appId, count }) => ({ name: APP_NAMES.get(appId) || titleCaseId(appId), count })),
+  }
+}
+
 export default async function OrganizationUsagePage({ params }) {
   const { ORGID } = await params
-  const [{ organization, error }, used, pricing] = await Promise.all([
+  const [{ organization, error }, used, balance, pricing] = await Promise.all([
     getOrganizationProjects(ORGID),
     getOrganizationUsage(ORGID),
+    getAiCredits(ORGID),
     getPricing(),
   ])
   const entitlements = organization ? getOrgEntitlements(organization) : null
@@ -74,6 +92,7 @@ export default async function OrganizationUsagePage({ params }) {
             included={entitlements.currentMetrics || {}}
             rates={pricing.usageRates}
             products={listProducts(pricing, entitlements.unlockedProducts)}
+            credits={measuredCredits(balance, ORGID)}
           />
         ) : (
           <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">

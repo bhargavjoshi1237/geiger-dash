@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
-import { Button, Progress, ScreenHeader, SectionCard, cn } from '@geiger/ui'
+import { Button, ScreenHeader, SectionCard, cn } from '@geiger/ui'
+import { CreditRows } from '@/components/billing/credit-rows'
+import { MeterRow } from '@/components/billing/meter-row'
 import { FallbackProductIcon, PRODUCT_ICONS } from '@/lib/pricing/product-icons'
 
 const nf = new Intl.NumberFormat('en-US')
@@ -18,36 +20,11 @@ function limitStatus(used, limit) {
   return { text: `${nf.format(limit - used)} left` }
 }
 
-// One measured limit: name and price on the left, bar in the middle, count on the right.
 function LimitRow({ name, extra, used, limit }) {
   const status = limitStatus(used, limit)
-  const percent = used == null || !limit ? (used ? 100 : 0) : Math.min(100, (used / limit) * 100)
+  const percent = limit == null || used == null ? null : limit ? Math.min(100, (used / limit) * 100) : used ? 100 : 0
   const count = used == null ? "Couldn't load" : limit == null ? nf.format(used) : `${nf.format(used)} of ${nf.format(limit)}`
-
-  return (
-    <li className="grid grid-cols-2 items-center gap-y-3 py-4 sm:grid-cols-3">
-      <div className="min-w-0 pr-4">
-        <p className="text-sm font-medium text-foreground">{name}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">{extra}</p>
-      </div>
-      {/* The count beside it says the same thing, so screen readers skip the bar. */}
-      {limit != null && used != null ? (
-        <Progress
-          aria-hidden="true"
-          value={percent}
-          className="order-last col-span-2 h-1.5 bg-surface-strong sm:order-none sm:col-span-1"
-        />
-      ) : (
-        <span className="hidden sm:block" />
-      )}
-      <div className="text-right">
-        <p className="text-sm font-medium tabular-nums text-foreground">{count}</p>
-        <p className={cn('mt-0.5 text-xs tabular-nums', status.alert ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
-          {status.text}
-        </p>
-      </div>
-    </li>
-  )
+  return <MeterRow name={name} note={extra} percent={percent} count={count} status={status.text} alert={status.alert} />
 }
 
 function CapacityTable({ rows }) {
@@ -127,13 +104,35 @@ function ProductGroup({ title, products }) {
   )
 }
 
-export function UsageScreen({ organizationName, plan, used, limits, included, rates, products }) {
+// What each app used lately, under the balance.
+function RecentCredits({ apps }) {
+  return (
+    <div className="mt-6">
+      <h4 className="border-b border-border py-3 text-xs font-medium text-muted-foreground">Used in the last 30 days</h4>
+      {apps.length ? (
+        <ul className="divide-y divide-border">
+          {apps.map((app) => (
+            <li key={app.name} className="flex h-12 items-center justify-between gap-6 text-sm">
+              <span className="truncate font-medium text-foreground">{app.name}</span>
+              <span className="shrink-0 tabular-nums text-foreground">{app.count}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-4 text-sm text-muted-foreground">No app has used any credits.</p>
+      )}
+    </div>
+  )
+}
+
+// `credits` is the measured AI balance, or null when it can't be read; then AI credits stay in the Capacity table, unmeasured like the rest.
+export function UsageScreen({ organizationName, plan, used, limits, included, rates, products, credits }) {
   const amount = (value, unit = '') => (!Number.isFinite(value) ? 'Unlimited' : value > 0 ? `${nf.format(value)}${unit}` : 'None')
   const capacity = [
     { name: 'Storage', included: amount(included.storage, ' GB'), extra: `${usd(rates.storage)} per GB` },
     { name: 'Bandwidth', included: amount(included.bandwidth, ' GB'), extra: `${usd(rates.bandwidth)} per GB` },
     { name: 'CDN delivery', included: amount(included.edgeData, ' GB'), extra: `${usd(rates.edgeData)} per GB` },
-    { name: 'AI credits', included: amount(included.aiCredits), extra: `${usd(rates.aiPer1000)} per 1,000` },
+    ...(credits ? [] : [{ name: 'AI credits', included: amount(included.aiCredits), extra: `${usd(rates.aiPer1000)} per 1,000` }]),
     { name: 'Emails', included: amount(included.emails), extra: `${usd(rates.emailPer1000)} per 1,000` },
   ]
 
@@ -160,6 +159,20 @@ export function UsageScreen({ organizationName, plan, used, limits, included, ra
               <LimitRow name="Members" extra={`${usd(rates.collaborator)} a month for each extra`} used={used.members} limit={limits.members} />
             </ul>
           </SectionCard>
+
+          {credits ? (
+            <SectionCard
+              bare
+              bodyPadding={false}
+              title="AI credits"
+              description={<span className="text-muted-foreground">{credits.summary}</span>}
+              action={<Link href={credits.buyHref} className={LINK}>Buy Credits</Link>}
+              className="mt-12"
+            >
+              <CreditRows view={credits} />
+              <RecentCredits apps={credits.recent} />
+            </SectionCard>
+          ) : null}
 
           <SectionCard
             bare
