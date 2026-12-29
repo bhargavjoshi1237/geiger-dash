@@ -8,7 +8,7 @@
 -- * A step reserves the most it could cost, then settles what it used, so two tabs can't spend the same credits.
 -- * Lock order is always session, account, step.
 --
--- Owns: schema ai, the private storage bucket ai-material, public.ai_open_session, ai_begin_step, ai_finish_step, ai_add_topup, ai_credits.
+-- Owns: schema ai, the private storage bucket ai-material, public.ai_open_session, ai_session_owner, ai_begin_step, ai_finish_step, ai_add_topup, ai_credits.
 -- Relies on: public.organizations, organization_users, organization_project, pricing_versions, is_org_member().
 
 -- @up
@@ -375,6 +375,15 @@ begin
 end;
 $$;
 
+-- Whether an open conversation belongs to this person. An app server asks before it hands out an upload link for the conversation's folder.
+create or replace function public.ai_session_owner(p_session uuid, p_user uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from ai.sessions s
+     where s.id = p_session and s.user_id = p_user and s.expires_at > now() and ai.is_member(s.organization_id, p_user)
+  )
+$$;
+
 -- Checks a step, reserves its credits and returns everything the gateway needs to call the model.
 create or replace function public.ai_begin_step(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -578,11 +587,13 @@ on conflict (id) do nothing;
 
 revoke all on all functions in schema ai from public, anon, authenticated;
 revoke all on function public.ai_open_session(jsonb) from public, anon, authenticated;
+revoke all on function public.ai_session_owner(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.ai_begin_step(jsonb) from public, anon, authenticated;
 revoke all on function public.ai_finish_step(jsonb) from public, anon, authenticated;
 revoke all on function public.ai_add_topup(uuid, numeric, text, uuid) from public, anon, authenticated;
 revoke all on function public.ai_credits(uuid) from public, anon;
 grant execute on function public.ai_open_session(jsonb) to service_role;
+grant execute on function public.ai_session_owner(uuid, uuid) to service_role;
 grant execute on function public.ai_begin_step(jsonb) to service_role;
 grant execute on function public.ai_finish_step(jsonb) to service_role;
 grant execute on function public.ai_add_topup(uuid, numeric, text, uuid) to service_role;
@@ -595,6 +606,7 @@ drop function if exists public.ai_credits(uuid);
 drop function if exists public.ai_add_topup(uuid, numeric, text, uuid);
 drop function if exists public.ai_finish_step(jsonb);
 drop function if exists public.ai_begin_step(jsonb);
+drop function if exists public.ai_session_owner(uuid, uuid);
 drop function if exists public.ai_open_session(jsonb);
 drop schema if exists ai cascade;
 -- The ai-material bucket stays: Supabase refuses to drop buckets from SQL. Delete it from the dashboard if needed.

@@ -163,6 +163,22 @@ test("AI is open to exactly the people the organization counts as members", asyn
   await t.close();
 });
 
+test("a conversation's folder is open to its own person, while it lasts", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  const owns = (user, session = sessionId) => t.rpc("ai_session_owner", { p_session: session, p_user: user });
+  await t.db.query("insert into public.organization_users values ($1, $2, 'Member')", [ORG, OUTSIDER]);
+  assertEquals([await owns(OWNER), await owns(OUTSIDER), await owns(null)], [true, false, false]);
+  assertEquals([await owns(OWNER, crypto.randomUUID()), await owns(OWNER, null)], [false, false]);
+  await t.db.query("update public.organizations set owner = $1, created_by = $1", [OUTSIDER]);
+  assertEquals(await owns(OWNER), false);
+  await t.db.query("update public.organizations set owner = $1", [OWNER]);
+  assertEquals(await owns(OWNER), true);
+  await t.db.exec("update ai.sessions set expires_at = now()");
+  assertEquals(await owns(OWNER), false);
+  await t.close();
+});
+
 test("no plan, an ended plan and an empty balance call no model", async () => {
   for (const plan of [{}, paid("pro", -1), { ...paid("basic"), status: "canceled" }]) {
     const t = await setup({ plan });
@@ -597,8 +613,9 @@ test("a step nobody finished stops lowering the balance by itself", async () => 
 test("browser roles can only read their own balance", async () => {
   const t = await setup();
   const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
-  for (const name of ["public.ai_open_session(jsonb)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
+  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
     assertEquals([await can("anon", name), await can("authenticated", name)], [false, false], name);
+    if (name.startsWith("public.")) assertEquals(await can("service_role", name), true, name);
   }
   assertEquals([await can("anon", "public.ai_credits(uuid)"), await can("authenticated", "public.ai_credits(uuid)")], [false, true]);
   assertEquals((await t.row("select has_schema_privilege('authenticated', 'ai', 'usage') as ok")).ok, false);
