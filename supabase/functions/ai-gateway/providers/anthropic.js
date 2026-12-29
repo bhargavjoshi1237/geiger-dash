@@ -46,15 +46,20 @@ export async function* streamAnthropic({ model, apiKey, instructions, tools, mes
 }
 
 // One file in, plain text out. The file travels as a link, so the function never holds it in memory.
-export async function readAnthropic({ model, apiKey, instructions, file, maxTokens, signal }) {
+export async function readAnthropic({ model, apiKey, instructions, file, maxTokens, signal, onEvent = () => {} }) {
   const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
   const source = { type: "url", url: file.url };
-  const message = await client.beta.messages.stream({
+  const stream = client.beta.messages.stream({
     model: model.model,
     max_tokens: maxTokens,
     system: instructions,
     messages: [{ role: "user", content: [{ type: file.type === "application/pdf" ? "document" : "image", source }, { type: "text", text: "Write out what this says." }] }],
     output_config: { effort: "low" },
-  }, { signal }).finalMessage();
+  }, { signal });
+  stream.on("streamEvent", (event) => {
+    if (event.type === "message_start") onEvent({ type: "usage", usage: usageOf(event.message.usage) });
+  });
+  stream.on("text", (text) => onEvent({ type: "written", length: text.length }));
+  const message = await stream.finalMessage();
   return { text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"), stop: message.stop_reason, usage: usageOf(message.usage) };
 }

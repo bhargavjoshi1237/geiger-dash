@@ -50,8 +50,13 @@ function log(place, step, apiKey, error) {
   console.error(`[ai-gateway.${place}]`, step.model.id, error?.status ?? "", error?.name ?? "", message);
 }
 
-// Before a provider has counted anything, four characters a token is close enough to charge a stopped reply fairly.
-const roughTokens = (value) => Math.ceil(JSON.stringify(value).length / 4);
+const reason = (error) => `${error?.status ?? ""} ${error?.name ?? "error"}`.trim();
+
+// What an unfinished reply is charged for: the tokens the provider counted plus the characters it wrote. Four characters a token is close enough for what it didn't count.
+function tokensSoFar(counted, written, prompt) {
+  const tokens = counted ?? { ...NO_TOKENS, input: Math.ceil(JSON.stringify(prompt).length / 4) };
+  return { ...tokens, output: Math.max(tokens.output, Math.ceil(written / 4)) };
+}
 
 function storable(value) {
   if (typeof value === "string") return value.replace(UNSTORABLE, "");
@@ -66,7 +71,7 @@ function isOwnFile(sessionId, path) {
   return folder === sessionId && !rest.length && FILE_NAME.test(name ?? "") && !name.includes("..");
 }
 
-export function createGateway({ api, env, providers, stepSeconds = 140, keepAlive = (promise) => promise }) {
+export function createGateway({ api, env, providers, stepSeconds = 140, graceSeconds = 3, keepAlive = (promise) => promise }) {
   const keyNames = () => env.names().filter((name) => name.startsWith("AI_KEY_") && env.get(name));
 
   async function begin(request, body) {
@@ -115,6 +120,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
     let text = "";
     let written = 0;
     let end = null;
+    let problem = null;
     try {
       const reply = providers[step.model.provider].stream({
         model: step.model, apiKey: env.get(step.model.key_name), instructions: step.instructions,
@@ -132,19 +138,23 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
     } catch (error) {
       if (!signal.aborted) {
         log("model", step, env.get(step.model.key_name), error);
-        await finish(step, { status: "failed", error: `${error?.status ?? ""} ${error?.name ?? "error"}`.trim() });
-        throw explain(error);
+        problem = reason(error);
+        // The provider's own failure is free, unless the person already has words from it.
+        if (!tokens || !text.trim()) {
+          await finish(step, { status: "failed", error: problem });
+          throw explain(error);
+        }
       }
     }
 
     const words = storable(text);
     if (!end) {
-      // Stopped by the person or by the time limit: keep the words, drop half-made changes, pay for what was written.
+      // Cut short by the person, the time limit or the provider: keep the words, drop half-made changes, charge what was counted and written.
       const produced = text.length + written;
-      const result = await settle(step, produced
+      const result = await settle(step, tokens || produced
         ? {
-          status: "stopped", content: words.trim() ? [{ type: "text", text: words }] : [],
-          tokens: { ...(tokens ?? { ...NO_TOKENS, input: roughTokens([step.instructions, step.tools, step.messages]) }), output: Math.max(tokens?.output ?? 0, Math.ceil(produced / 4)) },
+          status: "stopped", content: words.trim() ? [{ type: "text", text: words }] : [], error: problem,
+          tokens: tokensSoFar(tokens, produced, [step.instructions, step.tools, step.messages]),
         }
         : { status: "failed", error: "stopped before a reply" });
       return send({ type: "done", stop: "stopped", calls: [], charged: result.charged, credits: result.credits });
@@ -164,18 +174,28 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
       await finish(step, { status: "failed", error: "wrong file" });
       throw refusal("bad_request");
     }
+    let tokens = null;
+    let written = 0;
     try {
       const url = await api.fileUrl(file.path);
       const answer = await providers[step.model.provider].read({
         model: step.model, apiKey: env.get(step.model.key_name), instructions: READING, file: { url, type: file.type }, maxTokens: step.maxTokens, signal,
+        onEvent: (event) => {
+          if (event.type === "usage") tokens = event.usage;
+          else written += event.length;
+        },
       });
       const usable = answer.text.trim() && answer.stop !== "refusal";
       const result = await finish(step, { status: usable ? "done" : "failed", tokens: answer.usage, ...(usable ? {} : { error: `read ${answer.stop}` }) });
       send({ type: "read", text: usable ? answer.text : "", complete: answer.stop !== "max_tokens", charged: result.charged, credits: result.credits });
     } catch (error) {
       if (error instanceof GatewayError) throw error;
+      if (signal.aborted && tokens) {
+        const result = await finish(step, { status: "stopped", tokens: tokensSoFar(tokens, written) });
+        return send({ type: "read", text: "", complete: false, charged: result.charged, credits: result.credits });
+      }
       log("read", step, env.get(step.model.key_name), error);
-      await finish(step, { status: "failed", error: `${error?.status ?? ""} ${error?.name ?? "error"}`.trim() });
+      await finish(step, { status: "failed", error: reason(error) });
       throw explain(error);
     } finally {
       await api.removeFile(file.path).catch((error) => console.error("[ai-gateway.removeFile]", error?.message));
@@ -186,6 +206,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
     const stop = new AbortController();
     const encoder = new TextEncoder();
     let open = true;
+    let grace;
     let controller;
     const write = (text) => {
       if (!open) return;
@@ -209,6 +230,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
         send({ type: "error", code: problem.error, ...problem });
       } finally {
         clearTimeout(limit);
+        clearTimeout(grace);
         clearInterval(alive);
         if (open) controller.close();
         open = false;
@@ -222,8 +244,9 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
         keepAlive(work());
       },
       cancel() {
+        // Nothing more is sent, but a reply that is about to finish still gets saved and charged as a whole.
+        if (open) grace = setTimeout(() => stop.abort(), graceSeconds * 1000);
         open = false;
-        stop.abort();
       },
     });
     return new Response(readable, { headers: { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });

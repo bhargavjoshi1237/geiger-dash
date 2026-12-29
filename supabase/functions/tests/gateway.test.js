@@ -12,7 +12,7 @@ const TOOLS = [{ name: "read_event", description: "Reads the event.", input_sche
 
 const sha = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
 
-async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = paid("basic"), model = "claude-haiku", stepSeconds, rpc } = {}) {
+async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = paid("basic"), model = "claude-haiku", stepSeconds, graceSeconds, rpc } = {}) {
   const world = await database();
   await world.plan(plan);
   const fake = provider(script);
@@ -21,7 +21,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
   const removed = [];
   const signed = [];
   const handle = createGateway({
-    env, stepSeconds,
+    env, stepSeconds, graceSeconds,
     api: {
       isService: (key) => key === "service",
       userId: async (token) => {
@@ -191,11 +191,24 @@ test("a provider failure is free, and continue picks up without repeating the me
   await t.close();
 });
 
-test("a connection the provider drops midway is free and leaves no half reply", async () => {
-  const t = await setup({ script: [claudeTurn({ text: "This will be cut off soon.", cut: 7, pause: 5 })] });
+test("a connection the provider drops before any words is free", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "This never arrives.", cut: 4, pause: 5 })] });
   await t.open();
   assertEquals((await t.step({ kind: "message", text: "Hi" })).last.code, "unavailable");
   assertEquals([(await t.credits()).left, await t.reserved(), (await t.messages()).length], [250, 0, 1]);
+  await t.close();
+});
+
+test("a connection the provider drops midway keeps and charges the words that came", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "This will be cut off soon.", cut: 7, pause: 5 })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Hi" });
+  assertEquals([reply.last.type, reply.last.stop, reply.last.calls, reply.text], ["done", "stopped", [], "This will be cut"]);
+  // 1000 in and 16 characters out.
+  assertAlmostEquals(reply.last.charged, 0.0204, 1e-6);
+  const [step] = await t.steps();
+  assertEquals([step.status, step.error, await t.reserved()], ["stopped", "APIConnectionError", 0]);
+  assertEquals((await t.messages())[1].content, [{ type: "text", text: "This will be cut" }]);
   await t.close();
 });
 
@@ -208,14 +221,24 @@ test("a wrong key is reported as not set up, and the key never leaves", async ()
   await t.close();
 });
 
-test("closing the page stops the model, keeps the words and charges only for them", async () => {
-  const t = await setup({ script: [claudeTurn({ text: "A long answer that goes on for quite a while and then some more.", pause: 40, output: 5000 })] });
-  await t.open();
-  const response = await t.post({ kind: "message", text: "Hi" });
-  const reader = response.body.getReader();
+// Closes the page as soon as the stream has said `word`.
+async function closeAfter(t, body, word) {
+  const reader = (await t.post(body)).body.getReader();
   let seen = "";
-  while (!seen.includes('"text"')) seen += new TextDecoder().decode((await reader.read()).value);
+  while (!seen.includes(word)) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error(`the stream ended before ${word}: ${seen}`);
+    seen += new TextDecoder().decode(value);
+  }
   await reader.cancel();
+}
+
+const LONG = "A long answer that goes on for quite a while and then some more.";
+
+test("closing the page stops the model, keeps the words and charges only for them", async () => {
+  const t = await setup({ graceSeconds: 0.1, script: [claudeTurn({ text: LONG, pause: 40, output: 5000 })] });
+  await t.open();
+  await closeAfter(t, { kind: "message", text: "Hi" }, '"text"');
   await t.settled();
   const [row] = await t.steps();
   assertEquals(row.status, "stopped");
@@ -223,6 +246,52 @@ test("closing the page stops the model, keeps the words and charges only for the
   assert(Number(row.charged) > 0 && Number(row.charged) < 0.03);
   assertEquals(await t.reserved(), 0);
   assertEquals((await t.messages())[1].content[0].type, "text");
+  await t.close();
+});
+
+test("a reply that finishes just after the page closes is saved and charged in full", async () => {
+  const t = await setup({ script: [claudeTurn({ text: LONG, tool: { id: "call_1", name: "read_event", input: {} }, pause: 40, output: 5000 }), claudeTurn({ text: "Fine." })] });
+  await t.open();
+  await closeAfter(t, { kind: "message", text: "Hi" }, '"text"');
+  assertEquals((await t.step({ kind: "message", text: "Next" })).error, "busy");
+  await t.settled();
+  const [row] = await t.steps();
+  assertEquals([row.status, row.output_tokens, Number(row.charged)], ["done", 5000, 0.52]);
+  assertEquals((await t.messages())[1].content.slice(1).map((block) => block.text ?? block.name), [LONG, "read_event"]);
+  assertEquals((await t.step({ kind: "message", text: "Next" })).text, "Fine.");
+  await t.close();
+});
+
+test("a reply stopped while the model is thinking is charged for what it was sent", async () => {
+  const t = await setup({ graceSeconds: 0.05, script: [claudeTurn({ text: LONG, pause: 60 })] });
+  await t.open();
+  await closeAfter(t, { kind: "message", text: "Hi" }, '"thinking"');
+  await t.settled();
+  const [row] = await t.steps();
+  assertEquals([row.status, row.input_tokens, row.output_tokens, Number(row.charged)], ["stopped", 1000, 1, 0.0201]);
+  assertEquals([(await t.messages()).length, await t.reserved()], [1, 0]);
+  await t.close();
+});
+
+test("the time limit doesn't wait for a page that has closed", async () => {
+  const t = await setup({ stepSeconds: 1, script: [claudeTurn({ text: LONG.repeat(4), pause: 100 })] });
+  await t.open();
+  const started = Date.now();
+  await closeAfter(t, { kind: "message", text: "Hi" }, '"thinking"');
+  await t.settled();
+  assert(Date.now() - started < 2000);
+  assertEquals((await t.steps())[0].status, "stopped");
+  await t.close();
+});
+
+test("a file nobody waits for is charged for what was read, and still removed", async () => {
+  const t = await setup({ graceSeconds: 0.6, script: [claudeTurn({ text: LONG, pause: 150, usage: { input_tokens: 40000, output_tokens: 1 } })] });
+  const { sessionId } = await t.open();
+  await closeAfter(t, { kind: "read", file: { path: `${sessionId}/poster.pdf`, type: "application/pdf" } }, '"start"');
+  await t.settled();
+  const [row] = await t.steps();
+  assertEquals([row.status, row.input_tokens, t.removed.length, await t.reserved()], ["stopped", 40000, 1, 0]);
+  assert(Number(row.charged) >= 0.8);
   await t.close();
 });
 

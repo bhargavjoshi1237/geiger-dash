@@ -31,7 +31,13 @@ x-ai-session: <the session token>
 
 The answer is an event stream of `start`, `thinking`, `text`, `tool_start`, `read`, then `done` or `error`. `done` carries the tool calls to run, what the step cost and the balance. Run tools only when `stop` is `tool_use`.
 
-After an `error`, nothing was charged and the message is already saved, so send `continue`. `confirm_spend` means the request passed 25 credits: ask the person, then send the same step with `confirm: true`.
+After an `error`, nothing was charged and the message is already saved, so send `continue`.
+
+When the page stops or closes, nothing more is sent to it, but the gateway keeps reading the provider for up to 3 more seconds. A reply that finishes in that time is saved and charged in full. After that the reply is cut, as it is at once when the time limit is reached: its words are saved, half-made changes are dropped, and the charge is the tokens the provider had counted, or an estimate if it only counts at the end, plus the words written. A step sent during those seconds is refused as `busy`, so send it again a moment later.
+
+A `done` with `stop: "stopped"` means the reply was cut, by the time limit, by the provider failing partway through, or because it couldn't be saved. It never has calls to run, and `charged` says what it cost. Send `continue`; if that is refused with `nothing_to_continue`, the words were saved, so send a message instead.
+
+`confirm_spend` means the request passed 25 credits: ask the person, then send the same step with `confirm: true`.
 
 ## Test
 
