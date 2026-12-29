@@ -12,7 +12,7 @@ const TOOLS = [{ name: "read_event", description: "Reads the event.", input_sche
 
 const sha = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
 
-async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = paid("basic"), model = "claude-haiku", stepSeconds } = {}) {
+async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = paid("basic"), model = "claude-haiku", stepSeconds, rpc } = {}) {
   const world = await database();
   await world.plan(plan);
   const fake = provider(script);
@@ -29,7 +29,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
         if (token === "outsider") return OUTSIDER;
         throw refusal("signed_out");
       },
-      rpc: world.rpc,
+      rpc: rpc ? (name, args) => rpc(name, args, world.rpc) : world.rpc,
       fileUrl: async (path) => { signed.push(path); return `https://files.test/${path}`; },
       removeFile: async (path) => { removed.push(path); },
     },
@@ -51,7 +51,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
   };
   const messages = async () => (await world.db.query("select role, content from ai.messages order by position")).rows;
   const steps = async () => (await world.db.query("select * from ai.steps order by created_at")).rows;
-  const reserved = async () => Number((await world.row("select coalesce(sum(reserved), 0) as r from ai.accounts")).r);
+  const reserved = async () => Number((await world.row("select coalesce(sum(reserved), 0) as r from ai.steps where status = 'running'")).r);
   return { ...world, fake, handle, open, post, step, messages, steps, reserved, removed, signed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
 }
 
@@ -223,6 +223,66 @@ test("closing the page stops the model, keeps the words and charges only for the
   assert(Number(row.charged) > 0 && Number(row.charged) < 0.03);
   assertEquals(await t.reserved(), 0);
   assertEquals((await t.messages())[1].content[0].type, "text");
+  await t.close();
+});
+
+test("a reply is saved without the characters Postgres refuses, and the page runs what was saved", async () => {
+  const input = { "na\u0000me": "Ga\u0000la \u{1F389}", list: [{ note: "a\ud800b" }, 3, null, true] };
+  const t = await setup({ script: [claudeTurn({ text: "It's\u0000 on.", tool: { id: "call_1", name: "read_event", input } }), claudeTurn({ text: "Done." })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Go" });
+  const kept = { name: "Gala \u{1F389}", list: [{ note: "ab" }, 3, null, true] };
+  assertEquals([reply.last.stop, reply.last.calls], ["tool_use", [{ id: "call_1", name: "read_event", input: kept }]]);
+  assert(reply.last.charged > 0);
+  assertEquals((await t.messages())[1].content.slice(1), [{ type: "text", text: "It's on." }, { type: "tool_use", id: "call_1", name: "read_event", input: kept }]);
+  assertEquals((await t.step({ kind: "results", results: [{ id: "call_1", content: "ok" }] })).text, "Done.");
+  await t.close();
+});
+
+// Lets ai_finish_step through only when `allow` says so; everything else reaches the database.
+const finishing = (allow) => {
+  const tries = [];
+  const rpc = async (name, args, real) => {
+    if (name !== "ai_finish_step") return real(name, args);
+    tries.push(args.p);
+    const problem = allow(args.p, tries.length);
+    if (problem) throw problem;
+    return real(name, args);
+  };
+  return { tries, rpc };
+};
+const LOOKUP = { tool: { id: "call_1", name: "read_event", input: {} } };
+
+test("saving a reply is tried again when the database is briefly away", async () => {
+  const { tries, rpc } = finishing((_, count) => (count < 3 ? new Error("connection reset") : null));
+  const t = await setup({ rpc, script: [claudeTurn(LOOKUP)] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Go" });
+  assertEquals([reply.last.stop, reply.last.calls.length, tries.length], ["tool_use", 1, 3]);
+  assertEquals([(await t.messages()).length, await t.reserved()], [2, 0]);
+  await t.close();
+});
+
+test("a reply that can't be saved is charged, closes its step and runs nothing", async () => {
+  const refused = Object.assign(new Error("unsupported"), { permanent: true });
+  const { tries, rpc } = finishing((step) => (step.content ? refused : null));
+  const t = await setup({ rpc, script: [claudeTurn({ text: "Changing it.", ...LOOKUP }), claudeTurn({ text: "Back again." })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Go" });
+  assertEquals([reply.last.type, reply.last.stop, reply.last.calls, tries.length], ["done", "stopped", [], 2]);
+  assertAlmostEquals(reply.last.charged, 0.04, 1e-6);
+  assertAlmostEquals((await t.credits()).left, 249.96, 1e-6);
+  assertEquals([(await t.steps())[0].status, await t.reserved(), (await t.messages()).length], ["stopped", 0, 1]);
+  assertEquals((await t.step({ kind: "continue" })).text, "Back again.");
+  await t.close();
+});
+
+test("when nothing can be settled the page gets an error and no calls", async () => {
+  const { tries, rpc } = finishing(() => new Error("connection reset"));
+  const t = await setup({ rpc, script: [claudeTurn(LOOKUP)] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Go" });
+  assertEquals([reply.last.type, reply.last.code, reply.last.calls, tries.length], ["error", "unavailable", undefined, 6]);
   await t.close();
 });
 
@@ -439,6 +499,8 @@ test("Supabase is asked with the right key for both key formats, and a missing m
   const code = (promise) => promise.then(() => "ok", (error) => error.code);
   assertEquals(await code(supabaseApi(old, answer({ code: "PGRST202" }, 404)).rpc("ai_begin_step", {})), "not_configured");
   assertEquals(await code(supabaseApi(old, answer({ code: "57014" }, 500)).rpc("ai_begin_step", {})), "unavailable");
+  const again = (status) => supabaseApi(old, answer({}, status)).rpc("ai_finish_step", {}).catch((error) => !error.permanent);
+  assertEquals([await again(400), await again(404), await again(429), await again(500), await again(503)], [false, false, true, true, true]);
   assertEquals(await code(supabaseApi(old, answer({}, 403)).userId("token")), "signed_out");
   assertEquals(await code(supabaseApi(old, answer({}, 200)).userId("")), "signed_out");
   assertEquals([supabaseApi(old).isService("eyJservice"), supabaseApi(old).isService("eyJservic"), supabaseApi(old).isService(null), supabaseApi(settings({})).isService("")], [true, false, false, false]);

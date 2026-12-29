@@ -9,6 +9,9 @@ const FILE_KINDS = { "application/pdf": "pdf", "image/jpeg": "image", "image/png
 // A ceiling for what a file adds to the prompt; only what was used is charged.
 const FILE_TOKENS = { image: 6000, pdf: 60000 };
 const FILE_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+const RETRY_WAITS_MS = [250, 1000];
+// What Postgres can't keep in JSON: NUL characters and halves of a surrogate pair.
+const UNSTORABLE = /[\0\p{Surrogate}]/gu;
 const NO_TOKENS = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
 const READING = `You copy out what is written in one picture or document about an event.
@@ -50,6 +53,13 @@ function log(place, step, apiKey, error) {
 // Before a provider has counted anything, four characters a token is close enough to charge a stopped reply fairly.
 const roughTokens = (value) => Math.ceil(JSON.stringify(value).length / 4);
 
+function storable(value) {
+  if (typeof value === "string") return value.replace(UNSTORABLE, "");
+  if (Array.isArray(value)) return value.map(storable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [storable(key), storable(item)]));
+  return value;
+}
+
 // Files are stored under the session that uploaded them: one folder, then one plain file name.
 function isOwnFile(sessionId, path) {
   const [folder, name, ...rest] = path.split("/");
@@ -78,7 +88,27 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
     return step;
   }
 
-  const finish = (step, values) => api.rpc("ai_finish_step", { p: { step_id: step.stepId, ...values } });
+  // Trying again is safe: the database settles a step once.
+  async function finish(step, values) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await api.rpc("ai_finish_step", { p: { step_id: step.stepId, ...values } });
+      } catch (error) {
+        if (error?.permanent || attempt === RETRY_WAITS_MS.length) throw error;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_WAITS_MS[attempt]));
+      }
+    }
+  }
+
+  // Charges a reply and saves it. If it can't be saved, the tokens are still charged and `saved` is false.
+  async function settle(step, values) {
+    try {
+      return { ...(await finish(step, values)), saved: true };
+    } catch (error) {
+      console.error("[ai-gateway.settle]", step.stepId, error?.message);
+      return { ...(await finish(step, { status: "stopped", tokens: values.tokens, error: "the reply could not be saved" })), saved: false };
+    }
+  }
 
   async function chat(step, send, signal) {
     let tokens = null;
@@ -107,12 +137,13 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
       }
     }
 
+    const words = storable(text);
     if (!end) {
       // Stopped by the person or by the time limit: keep the words, drop half-made changes, pay for what was written.
       const produced = text.length + written;
-      const result = await finish(step, produced
+      const result = await settle(step, produced
         ? {
-          status: "stopped", content: text.trim() ? [{ type: "text", text }] : [],
+          status: "stopped", content: words.trim() ? [{ type: "text", text: words }] : [],
           tokens: { ...(tokens ?? { ...NO_TOKENS, input: roughTokens([step.instructions, step.tools, step.messages]) }), output: Math.max(tokens?.output ?? 0, Math.ceil(produced / 4)) },
         }
         : { status: "failed", error: "stopped before a reply" });
@@ -120,8 +151,10 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
     }
 
     const declined = end.stop === "refusal";
-    const content = declined ? [{ type: "text", text: text.trim() || "I can't help with that request." }] : end.content;
-    const result = await finish(step, { status: "done", content, tokens: end.usage });
+    const content = declined ? [{ type: "text", text: words.trim() || "I can't help with that request." }] : storable(end.content);
+    const result = await settle(step, { status: "done", content, tokens: end.usage });
+    // Nothing runs from a reply the server doesn't have; the page can ask for it again.
+    if (!result.saved) return send({ type: "done", stop: "stopped", calls: [], charged: result.charged, credits: result.credits });
     const calls = declined ? [] : content.filter((block) => block.type === "tool_use").map(({ id, name, input }) => ({ id, name, input }));
     return send({ type: "done", stop: end.stop, calls, charged: result.charged, credits: result.credits });
   }

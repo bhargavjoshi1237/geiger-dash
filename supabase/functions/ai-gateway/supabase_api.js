@@ -58,7 +58,10 @@ export function supabaseApi(env, fetcher = fetch) {
       const problem = await response.json().catch(() => ({}));
       console.error("[ai-gateway.rpc]", name, response.status, problem.code ?? "", problem.message ?? "");
       // The function exists only once its migration has run.
-      throw refusal(problem.code === "PGRST202" ? "not_configured" : "unavailable");
+      const error = refusal(problem.code === "PGRST202" ? "not_configured" : "unavailable");
+      // The same request would be refused again.
+      error.permanent = response.status < 500 && response.status !== 408 && response.status !== 429;
+      throw error;
     },
 
     // A link the model's own servers can open for ten minutes.
