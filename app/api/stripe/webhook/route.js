@@ -2,12 +2,17 @@ import { NextResponse } from "next/server";
 import { getStripe, isStripeConfigured } from "@/lib/stripe/server";
 import { finishCheckout } from "@/lib/billing/checkout";
 import { CREDIT_PACK_KEY } from "@/lib/billing/credit_packs";
+import { returnCreditPack } from "@/lib/billing/store";
 
 // Stripe needs the Node runtime (raw body + crypto) — not Edge.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The durable record of a completed payment (the return pages finish it too): it answers 500 until the order is saved, so Stripe sends the event again.
+// How a dispute ends when the money stays with us; an inquiry that goes no further closes as warning_closed.
+const KEPT_PAYMENT = new Set(["won", "warning_closed"]);
+
+// The durable record of a completed payment (the return pages finish it too), and of credit packs refunded or disputed later.
+// It answers 500 until the change is saved, so Stripe sends the event again.
 export async function POST(request) {
   const stripe = getStripe();
   const secret = process.env.GEIGER_STRIPE_WEBHOOK_SECRET;
@@ -44,6 +49,30 @@ export async function POST(request) {
             console.error("[stripe.webhook] order not saved for session", session.id, result);
             return NextResponse.json({ error: "Order not saved" }, { status: 500 });
           }
+        }
+        break;
+      }
+      case "charge.refunded": {
+        const charge = event.data.object;
+        const result = await returnCreditPack({
+          paymentIntent: charge.payment_intent,
+          refundedShare: charge.amount ? charge.amount_refunded / charge.amount : 0,
+        });
+        // A pack can be refunded before its order is saved, so that refund waits for it. Everything else on this account is acknowledged.
+        if (result === "failed" || (result === "unknown" && charge.metadata?.kind === CREDIT_PACK_KEY)) {
+          console.error("[stripe.webhook] refund not saved for charge", charge.id, result);
+          return NextResponse.json({ error: "Refund not saved" }, { status: 500 });
+        }
+        break;
+      }
+      case "charge.dispute.created":
+      case "charge.dispute.closed": {
+        const dispute = event.data.object;
+        const disputed = event.type === "charge.dispute.created";
+        if (!disputed && !KEPT_PAYMENT.has(dispute.status)) break;
+        if ((await returnCreditPack({ paymentIntent: dispute.payment_intent, disputed })) === "failed") {
+          console.error("[stripe.webhook] dispute not saved", dispute.id);
+          return NextResponse.json({ error: "Dispute not saved" }, { status: 500 });
         }
         break;
       }

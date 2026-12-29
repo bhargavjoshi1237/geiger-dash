@@ -580,6 +580,32 @@ test("a pack is added once per payment, used after the plan, and waits for a pla
   await t.close();
 });
 
+test("a returned pack gives back what is left of it, once, and leaves other credits alone", async () => {
+  const t = await setup();
+  const add = (ref) => t.rpc("ai_add_topup", { p_org: ORG, p_credits: 1000, p_payment_ref: ref });
+  const giveBack = async (share, ref = "cs_1") => Number(await t.rpc("ai_return_topup", { p_payment_ref: ref, p_share: share }));
+  const left = async () => (await t.credits()).left;
+  await add("cs_1");
+  await add("cs_2");
+  assertEquals([await giveBack(0.25), await giveBack(0.25), await left()], [250, 250, 2000]);
+  assertEquals([await giveBack(1), await giveBack(1), await left()], [1000, 1000, 1250]);
+  assertEquals([await giveBack(0), await giveBack(0), await left()], [0, 0, 2250]);
+  // The plan's 250 go first, then 900 of the older pack.
+  await t.db.query("select ai.take_credits($1, 1150)", [ORG]);
+  assertEquals([await giveBack(1), await left()], [100, 1000]);
+  assertEquals([await giveBack(0.5), await left()], [100, 1000]);
+  assertEquals([await giveBack(0.05), await left()], [50, 1050]);
+  assertEquals([await giveBack(0), await left()], [0, 1100]);
+  // Reporting the payment again doesn't bring a returned pack back.
+  await giveBack(1);
+  await add("cs_1");
+  assertEquals(await left(), 1000);
+  assertEquals(await t.rpc("ai_return_topup", { p_payment_ref: "cs_9", p_share: 1 }), null);
+  for (const share of [-0.1, 1.1, null, "NaN"]) await assertRejects(() => t.rpc("ai_return_topup", { p_payment_ref: "cs_1", p_share: share }));
+  assertEquals(await left(), 1000);
+  await t.close();
+});
+
 test("a step nobody finished gives its credits back, and finishing twice charges once", async () => {
   const t = await setup();
   await t.open();
@@ -613,7 +639,7 @@ test("a step nobody finished stops lowering the balance by itself", async () => 
 test("browser roles can only read their own balance", async () => {
   const t = await setup();
   const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
-  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
+  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "public.ai_return_topup(text,numeric)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
     assertEquals([await can("anon", name), await can("authenticated", name)], [false, false], name);
     if (name.startsWith("public.")) assertEquals(await can("service_role", name), true, name);
   }

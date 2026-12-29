@@ -8,7 +8,7 @@
 -- * A step reserves the most it could cost, then settles what it used, so two tabs can't spend the same credits.
 -- * Lock order is always session, account, step.
 --
--- Owns: schema ai, the private storage bucket ai-material, public.ai_open_session, ai_session_owner, ai_begin_step, ai_finish_step, ai_add_topup, ai_credits.
+-- Owns: schema ai, the private storage bucket ai-material, public.ai_open_session, ai_session_owner, ai_begin_step, ai_finish_step, ai_add_topup, ai_return_topup, ai_credits.
 -- Relies on: public.organizations, organization_users, organization_project, pricing_versions, is_org_member().
 
 -- @up
@@ -121,11 +121,14 @@ create table if not exists ai.grants (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   kind text not null check (kind in ('free', 'topup')),
   credits numeric(14,4) not null check (credits > 0),
-  remaining numeric(14,4) not null check (remaining >= 0 and remaining <= credits),
+  remaining numeric(14,4) not null check (remaining >= 0),
+  -- Taken back after a refund or a dispute.
+  returned numeric(14,4) not null default 0 check (returned >= 0),
   owner_id uuid,
   payment_ref text unique,
   bought_by uuid,
   created_at timestamptz not null default now(),
+  check (remaining + returned <= credits),
   check ((kind = 'free') = (owner_id is not null)),
   check ((kind = 'topup') = (payment_ref is not null))
 );
@@ -567,6 +570,26 @@ begin
 end;
 $$;
 
+-- Sets how much of a pack has been refunded or is disputed, from 0 to 1, and moves its credits to match. Safe to repeat.
+-- Credits already used can't be taken, and a smaller share gives back only what was. Answers with what is taken now, or null when there is no such pack.
+create or replace function public.ai_return_topup(p_payment_ref text, p_share numeric)
+returns numeric language plpgsql security definer set search_path = '' as $$
+declare
+  v_grant ai.grants;
+  v_change numeric;
+begin
+  if p_share is null or p_share not between 0 and 1 then raise exception 'the share must be from 0 to 1'; end if;
+  select * into v_grant from ai.grants g where g.payment_ref = p_payment_ref;
+  if v_grant.id is null then return null; end if;
+  insert into ai.accounts (organization_id) values (v_grant.organization_id) on conflict do nothing;
+  perform 1 from ai.accounts a where a.organization_id = v_grant.organization_id for update;
+  select * into v_grant from ai.grants g where g.id = v_grant.id for update;
+  v_change := least(round(v_grant.credits * p_share, 4) - v_grant.returned, v_grant.remaining);
+  update ai.grants g set remaining = g.remaining - v_change, returned = g.returned + v_change where g.id = v_grant.id;
+  return v_grant.returned + v_change;
+end;
+$$;
+
 -- A member's view of the balance, with the last 30 days by app.
 create or replace function public.ai_credits(p_org uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -591,18 +614,21 @@ revoke all on function public.ai_session_owner(uuid, uuid) from public, anon, au
 revoke all on function public.ai_begin_step(jsonb) from public, anon, authenticated;
 revoke all on function public.ai_finish_step(jsonb) from public, anon, authenticated;
 revoke all on function public.ai_add_topup(uuid, numeric, text, uuid) from public, anon, authenticated;
+revoke all on function public.ai_return_topup(text, numeric) from public, anon, authenticated;
 revoke all on function public.ai_credits(uuid) from public, anon;
 grant execute on function public.ai_open_session(jsonb) to service_role;
 grant execute on function public.ai_session_owner(uuid, uuid) to service_role;
 grant execute on function public.ai_begin_step(jsonb) to service_role;
 grant execute on function public.ai_finish_step(jsonb) to service_role;
 grant execute on function public.ai_add_topup(uuid, numeric, text, uuid) to service_role;
+grant execute on function public.ai_return_topup(text, numeric) to service_role;
 grant execute on function public.ai_credits(uuid) to authenticated;
 
 -- @down
 
 -- Bought credits live in ai.grants: export that table before running this if any pack has been sold.
 drop function if exists public.ai_credits(uuid);
+drop function if exists public.ai_return_topup(text, numeric);
 drop function if exists public.ai_add_topup(uuid, numeric, text, uuid);
 drop function if exists public.ai_finish_step(jsonb);
 drop function if exists public.ai_begin_step(jsonb);
