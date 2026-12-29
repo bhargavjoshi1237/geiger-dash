@@ -8,6 +8,7 @@ const KINDS = new Set(["message", "results", "continue", "read"]);
 const FILE_KINDS = { "application/pdf": "pdf", "image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "image" };
 // A ceiling for what a file adds to the prompt; only what was used is charged.
 const FILE_TOKENS = { image: 6000, pdf: 60000 };
+const FILE_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const NO_TOKENS = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
 const READING = `You copy out what is written in one picture or document about an event.
@@ -48,6 +49,12 @@ function log(place, step, apiKey, error) {
 
 // Before a provider has counted anything, four characters a token is close enough to charge a stopped reply fairly.
 const roughTokens = (value) => Math.ceil(JSON.stringify(value).length / 4);
+
+// Files are stored under the session that uploaded them: one folder, then one plain file name.
+function isOwnFile(sessionId, path) {
+  const [folder, name, ...rest] = path.split("/");
+  return folder === sessionId && !rest.length && FILE_NAME.test(name ?? "") && !name.includes("..");
+}
 
 export function createGateway({ api, env, providers, stepSeconds = 140, keepAlive = (promise) => promise }) {
   const keyNames = () => env.names().filter((name) => name.startsWith("AI_KEY_") && env.get(name));
@@ -120,8 +127,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, keepAliv
   }
 
   async function read(step, file, send, signal) {
-    // Files are stored under the session that uploaded them, so nobody can ask for another person's.
-    if (!file.path.startsWith(`${step.sessionId}/`) || file.path.includes("..")) {
+    if (!isOwnFile(step.sessionId, file.path)) {
       await finish(step, { status: "failed", error: "wrong file" });
       throw refusal("bad_request");
     }

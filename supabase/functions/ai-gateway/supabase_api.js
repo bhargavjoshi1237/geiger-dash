@@ -63,7 +63,8 @@ export function supabaseApi(env, fetcher = fetch) {
 
     // A link the model's own servers can open for ten minutes.
     async fileUrl(path) {
-      const { signedURL } = await storage("POST", `object/sign/${BUCKET}/${path}`, { expiresIn: 600 });
+      const encoded = path.split("/").map(encodeURIComponent).join("/");
+      const { signedURL } = await storage("POST", `object/sign/${BUCKET}/${encoded}`, { expiresIn: 600 });
       return `${url}/storage/v1${signedURL}`;
     },
 

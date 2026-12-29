@@ -19,6 +19,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
   await world.db.query("update ai.models set base_url = $1", [fake.url]);
   const waiting = [];
   const removed = [];
+  const signed = [];
   const handle = createGateway({
     env, stepSeconds,
     api: {
@@ -29,7 +30,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
         throw refusal("signed_out");
       },
       rpc: world.rpc,
-      fileUrl: async (path) => `https://files.test/${path}`,
+      fileUrl: async (path) => { signed.push(path); return `https://files.test/${path}`; },
       removeFile: async (path) => { removed.push(path); },
     },
     providers: { anthropic: { stream: streamAnthropic, read: readAnthropic }, openai: { stream: streamOpenAI, read: readOpenAI } },
@@ -51,7 +52,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
   const messages = async () => (await world.db.query("select role, content from ai.messages order by position")).rows;
   const steps = async () => (await world.db.query("select * from ai.steps order by created_at")).rows;
   const reserved = async () => Number((await world.row("select coalesce(sum(reserved), 0) as r from ai.accounts")).r);
-  return { ...world, fake, handle, open, post, step, messages, steps, reserved, removed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
+  return { ...world, fake, handle, open, post, step, messages, steps, reserved, removed, signed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
 }
 
 const options = { sanitizeOps: false, sanitizeResources: false };
@@ -285,6 +286,21 @@ test("a file is read once, paid for, and removed; another session's file is refu
   await t.close();
 });
 
+test("only a plain file name in the session's own folder is ever signed or removed", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Doors 7pm" })] });
+  const { sessionId } = await t.open();
+  const refused = ["", "/", "/..", "/../x.pdf", "/%2e%2e/x.pdf", "/%2E%2E/%2e%2e/bucket/x.pdf", "/.\t./x.pdf", "/.\n./x.pdf", "/a/b.pdf", "/.hidden", "/a..pdf", "/a b.pdf", "/a.pdf?x=1", "/a.pdf#x", "/a.pdf\n", "/a\\b.pdf", "x/a.pdf"];
+  for (const path of refused) {
+    const reply = await t.step({ kind: "read", file: { path: `${sessionId}${path}`, type: "application/pdf" } });
+    assertEquals(reply.last.code, "bad_request", JSON.stringify(path));
+  }
+  assertEquals([t.signed, t.removed, t.fake.requests.length, await t.reserved()], [[], [], 0, 0]);
+  const name = "3f0c_Menu-1.v2.pdf";
+  assertEquals((await t.step({ kind: "read", file: { path: `${sessionId}/${name}`, type: "application/pdf" } })).last.text, "Doors 7pm");
+  assertEquals([t.signed, t.removed], [[`${sessionId}/${name}`], [`${sessionId}/${name}`]]);
+  await t.close();
+});
+
 test("reopening brings the conversation back without its reasoning", async () => {
   const t = await setup();
   const first = await t.open();
@@ -415,6 +431,10 @@ test("Supabase is asked with the right key for both key formats, and a missing m
   await supabaseApi(fresh, answer({ ok: 1 })).rpc("ai_begin_step", { p: {} });
   assertEquals([calls[2].headers.apikey, calls[2].headers.Authorization], ["sb_secret_1", undefined]);
   assertEquals(await supabaseApi(fresh, answer({ signedURL: "/object/sign/ai-material/a/b.png?token=1" })).fileUrl("a/b.png"), "https://x.co/storage/v1/object/sign/ai-material/a/b.png?token=1");
+
+  calls.length = 0;
+  await supabaseApi(fresh, answer({ signedURL: "/x" })).fileUrl("a/%2e%2e/b c?.png");
+  assertEquals(calls[0].url, "https://x.co/storage/v1/object/sign/ai-material/a/%252e%252e/b%20c%3F.png");
 
   const code = (promise) => promise.then(() => "ok", (error) => error.code);
   assertEquals(await code(supabaseApi(old, answer({ code: "PGRST202" }, 404)).rpc("ai_begin_step", {})), "not_configured");
