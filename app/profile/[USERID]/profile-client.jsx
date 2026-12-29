@@ -836,8 +836,8 @@ export function ProfileClient({ profile, billing, workspaces, invites, projectCo
                       <div key={purchase.id} className="grid grid-cols-[minmax(0,1fr)_auto_5.5rem] items-center gap-4 px-5 py-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto_5.5rem] sm:px-6">
                         <span className="hidden text-sm tabular-nums text-muted-foreground sm:block">{formatDate(purchase.createdAt)}</span>
                         <span className="min-w-0 truncate text-sm text-foreground">
-                          {purchase.planName}
-                          <span className="ml-1 text-xs text-muted-foreground">/ {purchase.billingInterval}</span>
+                          {purchase.title}
+                          <span className="ml-1 text-xs text-muted-foreground">/ {purchase.detail}</span>
                         </span>
                         <span className="text-right text-sm font-medium tabular-nums">{formatUsd(purchase.amountTotal, purchase.currency)}</span>
                         <span className="flex justify-end">

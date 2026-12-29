@@ -34,6 +34,8 @@ const PHASE = {
   none: { label: "Inactive", dot: "bg-muted-foreground/50" },
 };
 
+const creditCount = new Intl.NumberFormat("en-US");
+
 function formatUsd(cents, currency = "usd") {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format((cents || 0) / 100);
 }
@@ -307,8 +309,8 @@ export default async function BillingPage() {
     return {
       id: purchase.id,
       date: formatDate(purchase.createdAt),
-      plan: planLabel(livePricing, purchase.planKey),
-      interval: purchase.billingInterval,
+      title: purchase.creditPack ? "AI credits" : planLabel(livePricing, purchase.planKey),
+      detail: purchase.creditPack ? creditCount.format(purchase.creditPack) : `${purchase.billingInterval}ly`,
       products: productNames(purchase.products),
       amount: formatUsd(purchase.amountTotal, purchase.currency),
       statusLabel: status.label,

@@ -30,8 +30,8 @@ export function PaymentHistory({ rows }) {
               <tr key={row.id} className="align-top">
                 <td className="whitespace-nowrap px-1 py-3 text-muted-foreground">{row.date}</td>
                 <td className="max-w-0 px-1 py-3 sm:w-1/2">
-                  <span className="font-medium">{row.plan}</span>
-                  <span className="text-muted-foreground"> · {row.interval}ly</span>
+                  <span className="font-medium">{row.title}</span>
+                  <span className="text-muted-foreground"> · {row.detail}</span>
                   {row.products.length ? (
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                       {row.products.length} {row.products.length === 1 ? "product" : "products"}:{" "}

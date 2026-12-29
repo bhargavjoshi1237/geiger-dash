@@ -157,8 +157,8 @@ export default async function ProfilePage({ params }) {
     recentPurchases: purchases.slice(0, 4).map((purchase) => ({
       id: purchase.id,
       planKey: purchase.planKey,
-      planName: purchase.planKey ? livePricing.getPlan(purchase.planKey)?.name || purchase.planKey : '—',
-      billingInterval: purchase.billingInterval,
+      title: purchase.creditPack ? 'AI credits' : purchase.planKey ? livePricing.getPlan(purchase.planKey)?.name || purchase.planKey : '—',
+      detail: purchase.creditPack ? purchase.creditPack.toLocaleString('en-US') : purchase.billingInterval,
       amountTotal: purchase.amountTotal,
       currency: purchase.currency,
       status: purchase.status,
