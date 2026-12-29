@@ -346,6 +346,16 @@ test("a reply is saved without the characters Postgres refuses, and the page run
   await t.close();
 });
 
+test("a message and a result are saved without those characters too", async () => {
+  const t = await setup({ script: [claudeTurn(LOOKUP), claudeTurn({ text: "Done." })] });
+  await t.open();
+  assertEquals((await t.step({ kind: "message", text: "A\u0000dd a\ud800 ticket" })).last.stop, "tool_use");
+  assertEquals((await t.step({ kind: "results", results: [{ id: "call_1", content: "£\u000025" }] })).text, "Done.");
+  const saved = await t.messages();
+  assertEquals([saved[0].content[0].text, saved[2].content[0].content], ["Add a ticket", "£25"]);
+  await t.close();
+});
+
 // Lets ai_finish_step through only when `allow` says so; everything else reaches the database.
 const finishing = (allow) => {
   const tries = [];
@@ -563,6 +573,15 @@ test("Free gets its credits once per owner, across organizations", async () => {
   await t.db.query("insert into public.organizations (id, owner, created_by, metadata) values ($1, $2, $2, $3)", [second, OWNER, JSON.stringify({ subscription: { planKey: "beta", status: "active" } })]);
   assertEquals((await t.credits(second)).left, 0);
   await t.close();
+});
+
+test("an organization without an owner has no free credits to spend", async () => {
+  const t = await database();
+  await t.plan({ planKey: "beta", status: "active" });
+  assertEquals((await t.credits()).left, 25);
+  await t.db.query("update public.organizations set owner = null, created_by = null where id = $1", [ORG]);
+  assertEquals((await t.credits()).left, 0);
+  await t.db.close();
 });
 
 test("a pack is added once per payment, used after the plan, and waits for a plan", async () => {

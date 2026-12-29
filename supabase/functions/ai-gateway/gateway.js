@@ -83,7 +83,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     if (body.kind === "read" && (!fileKind || typeof body.file.path !== "string")) throw refusal("bad_request");
     const step = await api.rpc("ai_begin_step", { p: {
       token_hash: await hash(session), user_id: userId, request_id: body.request_id, kind: body.kind, keys: keyNames(),
-      text: typeof body.text === "string" ? body.text : "", results: Array.isArray(body.results) ? body.results : [], confirm: body.confirm === true,
+      text: typeof body.text === "string" ? storable(body.text) : "", results: Array.isArray(body.results) ? storable(body.results) : [], confirm: body.confirm === true,
       ...(fileKind ? { file_kind: fileKind, prompt_tokens: FILE_TOKENS[fileKind] } : {}),
     } });
     if (step?.error) {

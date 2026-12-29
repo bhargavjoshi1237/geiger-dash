@@ -243,6 +243,7 @@ declare
   v_extra numeric := 0;
   v_reserved numeric := 0;
   v_allowance numeric := 0;
+  v_owner uuid;
 begin
   select * into v_plan from ai.plan_state(p_org);
   if not v_plan.active then
@@ -253,10 +254,9 @@ begin
   select coalesce(sum(t.reserved), 0) into v_reserved from ai.steps t
    where t.organization_id = p_org and t.status = 'running' and t.created_at > now() - interval '10 minutes';
   if v_plan.one_off then
-    if not exists (
-      select 1 from ai.grants g join public.organizations o on o.id = p_org
-       where g.kind = 'free' and g.owner_id = coalesce(o.owner, o.created_by)
-    ) then
+    -- Without an owner there is nobody to grant it to.
+    select coalesce(o.owner, o.created_by) into v_owner from public.organizations o where o.id = p_org;
+    if v_owner is not null and not exists (select 1 from ai.grants g where g.kind = 'free' and g.owner_id = v_owner) then
       v_extra := v_extra + v_plan.allowance;
     end if;
   else
