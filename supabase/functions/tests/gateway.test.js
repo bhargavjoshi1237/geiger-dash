@@ -163,18 +163,16 @@ test("AI is open to exactly the people the organization counts as members", asyn
   await t.close();
 });
 
-test("a conversation's folder is open to its own person, while it lasts", async () => {
+test("a conversation belongs to its own person for as long as they are a member", async () => {
   const t = await setup();
   const { sessionId } = await t.open();
   const owns = (user, session = sessionId) => t.rpc("ai_session_owner", { p_session: session, p_user: user });
   await t.db.query("insert into public.organization_users values ($1, $2, 'Member')", [ORG, OUTSIDER]);
   assertEquals([await owns(OWNER), await owns(OUTSIDER), await owns(null)], [true, false, false]);
   assertEquals([await owns(OWNER, crypto.randomUUID()), await owns(OWNER, null)], [false, false]);
+  await t.db.exec("update ai.sessions set expires_at = now() - interval '1 hour'");
+  assertEquals([await owns(OWNER), await owns(OUTSIDER)], [true, false]);
   await t.db.query("update public.organizations set owner = $1, created_by = $1", [OUTSIDER]);
-  assertEquals(await owns(OWNER), false);
-  await t.db.query("update public.organizations set owner = $1", [OWNER]);
-  assertEquals(await owns(OWNER), true);
-  await t.db.exec("update ai.sessions set expires_at = now()");
   assertEquals(await owns(OWNER), false);
   await t.close();
 });

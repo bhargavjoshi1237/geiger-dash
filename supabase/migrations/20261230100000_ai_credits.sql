@@ -378,12 +378,12 @@ begin
 end;
 $$;
 
--- Whether an open conversation belongs to this person. An app server asks before it hands out an upload link for the conversation's folder.
+-- Whether a conversation belongs to this person, for an app server that acts on it. Only its token expires, so how old it is doesn't matter here.
 create or replace function public.ai_session_owner(p_session uuid, p_user uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from ai.sessions s
-     where s.id = p_session and s.user_id = p_user and s.expires_at > now() and ai.is_member(s.organization_id, p_user)
+     where s.id = p_session and s.user_id = p_user and ai.is_member(s.organization_id, p_user)
   )
 $$;
 
