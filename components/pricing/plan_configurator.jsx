@@ -746,7 +746,7 @@ export function PlanConfigurator({
               {noChange ? null : (
                 <p className="text-[13px] leading-5 text-muted-foreground">
                   {quote.kind === "extend"
-                    ? `For the ${plural(quote.daysLeft, "day", "days")} left on your plan. Its end date stays the same.${quote.usageInFull ? " Emails are charged in full." : ""}`
+                    ? `For the ${plural(quote.daysLeft, "day", "days")} left on your plan. Its end date stays the same.${quote.usageInFull ? " Emails and AI credits you add are charged for a full month." : ""}`
                     : `Starts a new ${isYearly ? "year" : "month"} today.`}
                 </p>
               )}
