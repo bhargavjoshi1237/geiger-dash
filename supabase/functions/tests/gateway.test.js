@@ -1,0 +1,423 @@
+import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { createGateway } from "../ai-gateway/gateway.js";
+import { refusal } from "../ai-gateway/http.js";
+import { readAnthropic, streamAnthropic } from "../ai-gateway/providers/anthropic.js";
+import { readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
+import { supabaseApi } from "../ai-gateway/supabase_api.js";
+import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, PROJECT, provider } from "./world.js";
+
+const KEYS = { AI_KEY_ANTHROPIC: "key-a", AI_KEY_DEEPSEEK: "key-d", OTHER_SECRET: "never" };
+const env = { get: (name) => KEYS[name], names: () => Object.keys(KEYS) };
+const TOOLS = [{ name: "read_event", description: "Reads the event.", input_schema: { type: "object", properties: {} } }];
+
+const sha = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
+
+async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = paid("basic"), model = "claude-haiku", stepSeconds } = {}) {
+  const world = await database();
+  await world.plan(plan);
+  const fake = provider(script);
+  await world.db.query("update ai.models set base_url = $1", [fake.url]);
+  const waiting = [];
+  const removed = [];
+  const handle = createGateway({
+    env, stepSeconds,
+    api: {
+      isService: (key) => key === "service",
+      userId: async (token) => {
+        if (token === "owner") return OWNER;
+        if (token === "outsider") return OUTSIDER;
+        throw refusal("signed_out");
+      },
+      rpc: world.rpc,
+      fileUrl: async (path) => `https://files.test/${path}`,
+      removeFile: async (path) => { removed.push(path); },
+    },
+    providers: { anthropic: { stream: streamAnthropic, read: readAnthropic }, openai: { stream: streamOpenAI, read: readOpenAI } },
+    keepAlive: (promise) => waiting.push(promise),
+  });
+  const open = async (token = "session", more = {}) => world.rpc("ai_open_session", { p: {
+    project_id: PROJECT, product: "events", subject_id: "event-1", user_id: OWNER, model_id: model, version: "1", instructions: "Help build the event.", tools: TOOLS,
+    token_hash: await sha(token), keys: ["AI_KEY_ANTHROPIC", "AI_KEY_DEEPSEEK"], ...more,
+  } });
+  const post = (body, { user = "owner", session = "session", signal } = {}) => handle(new Request("http://gateway/", {
+    method: "POST", signal, headers: { authorization: `Bearer ${user}`, "x-ai-session": session }, body: JSON.stringify({ request_id: crypto.randomUUID(), ...body }),
+  }));
+  const step = async (body, options) => {
+    const response = await post(body, options);
+    if (!response.headers.get("content-type").includes("event-stream")) return { status: response.status, ...(await response.json()) };
+    const events = (await response.text()).split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
+    return { status: 200, events, last: events.at(-1), text: events.filter((e) => e.type === "text").map((e) => e.text).join("") };
+  };
+  const messages = async () => (await world.db.query("select role, content from ai.messages order by position")).rows;
+  const steps = async () => (await world.db.query("select * from ai.steps order by created_at")).rows;
+  const reserved = async () => Number((await world.row("select coalesce(sum(reserved), 0) as r from ai.accounts")).r);
+  return { ...world, fake, handle, open, post, step, messages, steps, reserved, removed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
+}
+
+const options = { sanitizeOps: false, sanitizeResources: false };
+const test = (name, run) => Deno.test({ name, fn: run, ...options });
+
+test("a Claude step streams, saves the reply untouched and charges twice our cost", async () => {
+  const t = await setup();
+  assertEquals((await t.open()).credits.left, 250);
+  const reply = await t.step({ kind: "message", text: "Hi" });
+  assertEquals(reply.text, "Hello there.");
+  assertEquals(reply.last.stop, "end_turn");
+  // 1000 in at $0.10 and 200 out at $0.50 per million is $0.0002: 0.04 credits.
+  assertAlmostEquals(reply.last.charged, 0.04, 1e-6);
+  assertAlmostEquals(reply.last.credits.left, 249.96, 1e-6);
+  assertEquals(await t.reserved(), 0);
+  const [question, answer] = await t.messages();
+  assertEquals(question.content, [{ type: "text", text: "Hi" }]);
+  assertEquals(answer.content[0], { type: "thinking", thinking: "", signature: "sig" });
+  const sent = t.fake.requests[0];
+  assertEquals([sent.path, sent.key, sent.body.model, sent.body.system[0].text], ["/v1/messages", "Bearer key-a", "claude-haiku-5-5", "Help build the event."]);
+  assertEquals(sent.body.fallbacks, undefined);
+  await t.close();
+});
+
+test("tool calls go out and their results come back in order, for Claude", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Looking.", tool: { id: "call_1", name: "read_event", input: { part: "date" } } }), claudeTurn({ text: "It is on 5 May." })] });
+  await t.open();
+  const first = await t.step({ kind: "message", text: "When is it?" });
+  assertEquals(first.last.calls, [{ id: "call_1", name: "read_event", input: { part: "date" } }]);
+  const second = await t.step({ kind: "results", results: [{ id: "call_1", content: "5 May" }, { id: "made_up", content: "ignored" }] });
+  assertEquals(second.text, "It is on 5 May.");
+  const sent = t.fake.requests[1].body.messages;
+  assertEquals(sent.map((m) => m.role), ["user", "assistant", "user"]);
+  assertEquals(sent[1].content.map((b) => b.type), ["thinking", "text", "tool_use"]);
+  assertEquals(sent[2].content.filter((b) => b.type === "tool_result").map((b) => [b.tool_use_id, b.content]), [["call_1", "5 May"]]);
+  await t.close();
+});
+
+test("tool calls work the same for an OpenAI-compatible model, with its reasoning sent back", async () => {
+  const t = await setup({ model: "deepseek-flash", script: [chatTurn({ reasoning: "I should look.", tool: { id: "call_1", name: "read_event", input: { part: "date" } } }), chatTurn({ text: "It is on 5 May." })] });
+  await t.open();
+  const first = await t.step({ kind: "message", text: "When is it?" });
+  assertEquals(first.last.stop, "tool_use");
+  assertEquals(first.last.calls, [{ id: "call_1", name: "read_event", input: { part: "date" } }]);
+  // 600 new at $0.30, 400 cached at $0.006, 200 out at $1.20 per million, doubled.
+  assertAlmostEquals(first.last.charged, 0.0845, 1e-4);
+  const second = await t.step({ kind: "results", results: [{ id: "call_1", content: "5 May" }] });
+  assertEquals(second.text, "It is on 5 May.");
+  const { messages, tools } = t.fake.requests[1].body;
+  assertEquals(messages.map((m) => m.role), ["system", "user", "assistant", "tool"]);
+  assertEquals(messages[2].reasoning_content, "I should look.");
+  assertEquals(messages[3], { role: "tool", tool_call_id: "call_1", content: "5 May" });
+  assertEquals(tools[0].function.name, "read_event");
+  await t.close();
+});
+
+test("a new message closes tool calls that never ran", async () => {
+  const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} } }), claudeTurn({ text: "Fine." })] });
+  await t.open();
+  await t.step({ kind: "message", text: "Go" });
+  await t.step({ kind: "message", text: "Never mind" });
+  assertEquals((await t.messages())[2].content, [{ type: "tool_result", tool_use_id: "call_1", content: "This did not run.", is_error: true }, { type: "text", text: "Never mind" }]);
+  await t.close();
+});
+
+test("nobody gets in without the right sign-in and session", async () => {
+  const t = await setup();
+  await t.open();
+  assertEquals((await t.step({ kind: "message", text: "Hi" }, { user: "nobody" })).error, "signed_out");
+  assertEquals((await t.step({ kind: "message", text: "Hi" }, { user: "outsider" })).error, "session_invalid");
+  assertEquals((await t.step({ kind: "message", text: "Hi" }, { session: "guess" })).error, "session_invalid");
+  await t.db.exec("update ai.sessions set expires_at = now() - interval '1 second'");
+  assertEquals((await t.step({ kind: "message", text: "Hi" })).error, "session_expired");
+  assertEquals((await t.rpc("ai_open_session", { p: { project_id: PROJECT, user_id: OUTSIDER, keys: ["AI_KEY_ANTHROPIC"] } })).error, "not_allowed");
+  assertEquals(t.fake.requests.length, 0);
+  await t.close();
+});
+
+test("a person who leaves the organization is refused on the next step", async () => {
+  const t = await setup();
+  await t.open();
+  await t.db.query("update public.organizations set owner = $1, created_by = $1", [OUTSIDER]);
+  assertEquals((await t.step({ kind: "message", text: "Hi" })).error, "not_allowed");
+  await t.close();
+});
+
+test("no plan, an ended plan and an empty balance call no model", async () => {
+  for (const plan of [{}, paid("pro", -1), { ...paid("basic"), status: "canceled" }]) {
+    const t = await setup({ plan });
+    await t.open();
+    assertEquals((await t.step({ kind: "message", text: "Hi" })).error, "no_credits");
+    assertEquals(t.fake.requests.length, 0);
+    assertEquals((await t.messages()).length, 0);
+    await t.close();
+  }
+  const t = await setup();
+  await t.open();
+  const { period_end } = await t.row("select period_end from ai.plan_state($1)", [ORG]);
+  await t.db.query("insert into ai.balances values ($1, $2, 249.99)", [ORG, period_end]);
+  const refused = await t.step({ kind: "message", text: "Hi" });
+  assertEquals([refused.status, refused.error], [402, "no_credits"]);
+  await t.close();
+});
+
+test("two steps racing for the last credits can't both have them", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "One moment.", pause: 30 })], model: "claude-opus" });
+  await t.open("one", { subject_id: "event-1" });
+  await t.open("two", { subject_id: "event-2" });
+  const { period_end } = await t.row("select period_end from ai.plan_state($1)", [ORG]);
+  await t.db.query("insert into ai.balances values ($1, $2, 215)", [ORG, period_end]);
+  const both = await Promise.all([t.step({ kind: "message", text: "Hi" }, { session: "one" }), t.step({ kind: "message", text: "Hi" }, { session: "two" })]);
+  assertEquals(both.map((r) => r.error ?? "ok").sort(), ["no_credits", "ok"]);
+  assertEquals(await t.reserved(), 0);
+  await t.close();
+});
+
+test("one session runs one step at a time, and a repeated request is refused", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Slow answer here.", pause: 20 })] });
+  await t.open();
+  const id = crypto.randomUUID();
+  const both = await Promise.all([t.step({ kind: "message", text: "Hi", request_id: id }), t.step({ kind: "message", text: "Hi" })]);
+  assertEquals(both.map((r) => r.error ?? "ok").sort(), ["busy", "ok"]);
+  assertEquals((await t.step({ kind: "message", text: "Hi", request_id: id })).error ?? "ok", both[0].error ? "ok" : "duplicate");
+  await t.close();
+});
+
+test("a provider failure is free, and continue picks up without repeating the message", async () => {
+  const t = await setup({ script: [{ status: 529 }, { status: 529 }, { status: 529 }, claudeTurn({ text: "Back again." })] });
+  await t.open();
+  const failed = await t.step({ kind: "message", text: "Hi" });
+  assertEquals([failed.last.type, failed.last.code], ["error", "unavailable"]);
+  assertEquals((await t.credits()).left, 250);
+  assertEquals((await t.step({ kind: "continue" })).text, "Back again.");
+  assertEquals((await t.messages()).map((m) => m.role), ["user", "assistant"]);
+  assertEquals((await t.step({ kind: "continue" })).error, "nothing_to_continue");
+  await t.close();
+});
+
+test("a connection the provider drops midway is free and leaves no half reply", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "This will be cut off soon.", cut: 7, pause: 5 })] });
+  await t.open();
+  assertEquals((await t.step({ kind: "message", text: "Hi" })).last.code, "unavailable");
+  assertEquals([(await t.credits()).left, await t.reserved(), (await t.messages()).length], [250, 0, 1]);
+  await t.close();
+});
+
+test("a wrong key is reported as not set up, and the key never leaves", async () => {
+  const t = await setup({ script: [{ status: 401, message: "invalid x-api-key key-a" }] });
+  await t.open();
+  const failed = await t.step({ kind: "message", text: "Hi" });
+  assertEquals(failed.last.code, "not_configured");
+  assert(!JSON.stringify(failed).includes("key-a"));
+  await t.close();
+});
+
+test("closing the page stops the model, keeps the words and charges only for them", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "A long answer that goes on for quite a while and then some more.", pause: 40, output: 5000 })] });
+  await t.open();
+  const response = await t.post({ kind: "message", text: "Hi" });
+  const reader = response.body.getReader();
+  let seen = "";
+  while (!seen.includes('"text"')) seen += new TextDecoder().decode((await reader.read()).value);
+  await reader.cancel();
+  await t.settled();
+  const [row] = await t.steps();
+  assertEquals(row.status, "stopped");
+  assert(row.output_tokens < 50);
+  assert(Number(row.charged) > 0 && Number(row.charged) < 0.03);
+  assertEquals(await t.reserved(), 0);
+  assertEquals((await t.messages())[1].content[0].type, "text");
+  await t.close();
+});
+
+test("the time limit settles the step before Supabase would cut it off", async () => {
+  const t = await setup({ stepSeconds: 0.3, script: [claudeTurn({ text: "A long answer that goes on for quite a while and then some more.", pause: 100 })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Hi" });
+  assertEquals([reply.last.type, reply.last.stop], ["done", "stopped"]);
+  assertEquals(await t.reserved(), 0);
+  await t.close();
+});
+
+test("a refusal runs no tools", async () => {
+  const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} }, stop: "refusal" })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Hi" });
+  assertEquals([reply.last.stop, reply.last.calls], ["refusal", []]);
+  assertEquals((await t.messages())[1].content, [{ type: "text", text: "I can't help with that request." }]);
+  await t.close();
+});
+
+test("one message pauses at 25 credits and again after 25 more", async () => {
+  const tool = { id: "call_1", name: "read_event", input: {} };
+  const t = await setup({ plan: paid("pro"), model: "claude-opus", script: [claudeTurn({ tool, usage: { input_tokens: 25000, output_tokens: 1 }, output: 1500 }), claudeTurn({ text: "Done." })] });
+  await t.open();
+  const first = await t.step({ kind: "message", text: "Go" });
+  assert(first.last.charged >= 25);
+  const results = [{ id: "call_1", content: "ok" }];
+  const paused = await t.step({ kind: "results", results });
+  assertEquals([paused.error, paused.spent >= 25], ["confirm_spend", true]);
+  assertEquals((await t.messages()).length, 2);
+  assertEquals((await t.step({ kind: "results", results, confirm: true })).text, "Done.");
+  await t.close();
+});
+
+test("forty steps is the most for one message, and a full conversation says so", async () => {
+  const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} } })] });
+  await t.open();
+  await t.step({ kind: "message", text: "Go" });
+  await t.db.exec("update ai.sessions set message_steps = 40");
+  assertEquals((await t.step({ kind: "results", results: [] })).error, "too_many_steps");
+  await t.db.exec("update ai.sessions set message_steps = 1, prompt_tokens = 94900");
+  assertEquals((await t.step({ kind: "message", text: "More" })).error, "conversation_full");
+  await t.close();
+});
+
+test("a file is read once, paid for, and removed; another session's file is refused", async () => {
+  const answer = claudeTurn({ text: "Summer Gala, 5 May" });
+  const t = await setup({ script: [answer] });
+  const { sessionId } = await t.open();
+  const reply = await t.step({ kind: "read", file: { path: `${sessionId}/poster.pdf`, type: "application/pdf" } });
+  assertEquals([reply.last.type, reply.last.text], ["read", "Summer Gala, 5 May"]);
+  assert(reply.last.charged > 0);
+  assertEquals(t.fake.requests[0].body.messages[0].content[0], { type: "document", source: { type: "url", url: `https://files.test/${sessionId}/poster.pdf` } });
+  assertEquals(t.removed, [`${sessionId}/poster.pdf`]);
+  assertEquals((await t.messages()).length, 0);
+  assertEquals((await t.step({ kind: "read", file: { path: "someone-else/poster.pdf", type: "application/pdf" } })).last.code, "bad_request");
+  assertEquals((await t.step({ kind: "read", file: { path: `${sessionId}/x.exe`, type: "application/x-msdownload" } })).error, "bad_request");
+  await t.close();
+});
+
+test("reopening brings the conversation back without its reasoning", async () => {
+  const t = await setup();
+  const first = await t.open();
+  await t.step({ kind: "message", text: "Hi" });
+  const again = await t.open("renewed", { resume: true });
+  assertEquals(again.sessionId, first.sessionId);
+  assertEquals(again.messages.map((m) => m.content.map((b) => b.type)), [["text"], ["text"]]);
+  assertEquals((await t.step({ kind: "message", text: "Hi" })).error, "session_invalid");
+  assertEquals((await t.step({ kind: "message", text: "Hi again" }, { session: "renewed" })).text, "Hello there.");
+  assert((await t.open("other", { resume: true, version: "2" })).sessionId !== first.sessionId);
+  await t.close();
+});
+
+test("only our own servers learn which keys are set, and never another secret", async () => {
+  const t = await setup();
+  assertEquals(await (await t.handle(new Request("http://gateway/"))).json(), { ok: true });
+  const told = await (await t.handle(new Request("http://gateway/", { headers: { apikey: "service" } }))).json();
+  assertEquals(told, { ok: true, keys: ["AI_KEY_ANTHROPIC", "AI_KEY_DEEPSEEK"] });
+  assertEquals((await t.handle(new Request("http://gateway/", { method: "OPTIONS" }))).status, 204);
+  await assertRejects(() => t.db.query("insert into ai.models (id, label, provider, base_url, model, key_name, input_price, cache_write_price, cache_read_price, output_price) values ('x','x','openai','https://x','x','SUPABASE_SERVICE_ROLE_KEY',1,1,1,1)"));
+  await t.close();
+});
+
+test("allowances follow the plan, extras, the live price list and trials", async () => {
+  const t = await setup();
+  const left = async (plan) => { await t.plan(plan); return (await t.credits()).left; };
+  assertEquals(await left(paid("plus")), 1000);
+  assertEquals(await left(paid("pro", 20, { planSnapshot: { aiAllowance: 2000 }, metrics: { aiCredits: 5000 } })), 5000);
+  assertEquals(await left(paid("basic", 20, { planSnapshot: { aiAllowance: 50 }, metrics: { aiCredits: 50 } })), 250);
+  assertEquals(await left(paid("basic", 20, { metrics: { aiCredits: 1050 } })), 1250);
+  assertEquals(await left({ planKey: "beta", status: "active" }), 25);
+  assertEquals(await left({ ...paid("pro"), status: "trialing" }), 25);
+  await t.db.query("insert into public.pricing_versions (config) values ($1)", [JSON.stringify({ plans: [{ id: "plus", aiAllowance: 700 }], betaPlan: { aiAllowance: 10 } })]);
+  assertEquals(await left(paid("plus")), 700);
+  assertEquals(await left({ planKey: "beta", status: "active" }), 10);
+  await t.close();
+});
+
+test("a yearly plan refills monthly, on the day it ends", async () => {
+  const t = await setup({ plan: paid("basic", 200, { billingInterval: "year" }) });
+  const { resetsAt } = await t.credits();
+  const end = new Date(inDays(200));
+  assert(new Date(resetsAt) > new Date() && new Date(resetsAt) < new Date(inDays(32)));
+  assert(Math.abs(new Date(resetsAt).getUTCDate() - end.getUTCDate()) <= 3);
+  await t.close();
+});
+
+test("Free gets its credits once per owner, across organizations", async () => {
+  const t = await setup({ plan: { planKey: "beta", status: "active" } });
+  await t.open();
+  await t.step({ kind: "message", text: "Hi" });
+  assertAlmostEquals((await t.credits()).left, 24.96, 1e-6);
+  const second = "00000000-0000-0000-0000-0000000000b2";
+  await t.db.query("insert into public.organizations (id, owner, created_by, metadata) values ($1, $2, $2, $3)", [second, OWNER, JSON.stringify({ subscription: { planKey: "beta", status: "active" } })]);
+  assertEquals((await t.credits(second)).left, 0);
+  await t.close();
+});
+
+test("a pack is added once per payment, used after the plan, and waits for a plan", async () => {
+  const t = await setup();
+  for (let i = 0; i < 3; i += 1) assertEquals(await t.rpc("ai_add_topup", { p_org: ORG, p_credits: 1000, p_payment_ref: "cs_1" }), true);
+  assertEquals((await t.credits()).left, 1250);
+  await t.db.query("select ai.take_credits($1, 300)", [ORG]);
+  const after = await t.credits();
+  assertEquals([after.used, after.extra, after.left], [250, 950, 950]);
+  await t.plan({});
+  assertEquals((await t.credits()).left, 0);
+  await t.plan(paid("basic", 25));
+  assertEquals((await t.credits()).left, 1200);
+  await t.close();
+});
+
+test("a step nobody finished gives its credits back, and finishing twice charges once", async () => {
+  const t = await setup();
+  await t.open();
+  const begin = async () => t.rpc("ai_begin_step", { p: { token_hash: await sha("session"), user_id: OWNER, request_id: crypto.randomUUID(), kind: "message", text: "Hi", keys: ["AI_KEY_ANTHROPIC"] } });
+  const lost = await begin();
+  assert((await t.reserved()) > 0);
+  assertEquals((await begin()).error, "busy");
+  await t.db.exec("update ai.steps set created_at = now() - interval '11 minutes'");
+  const next = await begin();
+  const done = { step_id: next.stepId, status: "done", content: [{ type: "text", text: "Ok" }], tokens: { input: 1000, output: 100 } };
+  const [once, twice] = [await t.rpc("ai_finish_step", { p: done }), await t.rpc("ai_finish_step", { p: done })];
+  assertEquals([once.charged, twice.charged, twice.repeated], [once.charged, once.charged, true]);
+  await t.rpc("ai_finish_step", { p: { ...done, step_id: lost.stepId } });
+  assertEquals([await t.reserved(), (await t.messages()).filter((m) => m.role === "assistant").length], [0, 1]);
+  await t.close();
+});
+
+test("browser roles can only read their own balance", async () => {
+  const t = await setup();
+  const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
+  for (const name of ["public.ai_open_session(jsonb)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
+    assertEquals([await can("anon", name), await can("authenticated", name)], [false, false], name);
+  }
+  assertEquals([await can("anon", "public.ai_credits(uuid)"), await can("authenticated", "public.ai_credits(uuid)")], [false, true]);
+  assertEquals((await t.row("select has_schema_privilege('authenticated', 'ai', 'usage') as ok")).ok, false);
+  await t.db.exec(`set test.uid = '${OUTSIDER}'`);
+  assertEquals((await t.row("select public.ai_credits($1) as out", [ORG])).out, null);
+  await t.db.exec(`set test.uid = '${OWNER}'`);
+  assertEquals((await t.row("select public.ai_credits($1) as out", [ORG])).out.left, 250);
+  await t.close();
+});
+
+test("a project without one clear organization is refused, and the migration undoes itself", async () => {
+  const t = await setup();
+  const other = "00000000-0000-0000-0000-0000000000c2";
+  assertEquals((await t.open("x", { project_id: other })).error, "no_organization");
+  await t.db.query("insert into public.organizations (id, owner) values ('00000000-0000-0000-0000-0000000000b3', $1)", [OWNER]);
+  await t.db.query("insert into public.organization_project values ($1, '00000000-0000-0000-0000-0000000000b3')", [PROJECT]);
+  assertEquals((await t.open("y")).error, "many_organizations");
+  await t.db.exec(t.down);
+  assertEquals((await t.row("select count(*)::int as n from pg_proc where proname like 'ai\\_%'")).n, 0);
+  await t.close();
+});
+
+test("Supabase is asked with the right key for both key formats, and a missing migration reads as not set up", async () => {
+  const calls = [];
+  const answer = (body, status = 200) => async (url, init) => { calls.push({ url, ...init }); return new Response(JSON.stringify(body), { status }); };
+  const settings = (values) => ({ get: (name) => values[name] });
+  const old = settings({ SUPABASE_URL: "https://x.co", SUPABASE_SERVICE_ROLE_KEY: "eyJservice", SUPABASE_ANON_KEY: "eyJanon" });
+  const fresh = settings({ SUPABASE_URL: "https://x.co", SUPABASE_SECRET_KEYS: '{"default":"sb_secret_1"}', SUPABASE_PUBLISHABLE_KEYS: '{"default":"sb_publishable_1"}' });
+
+  assertEquals(await supabaseApi(old, answer({ id: OWNER })).userId("token"), OWNER);
+  assertEquals([calls[0].url, calls[0].headers.apikey, calls[0].headers.Authorization], ["https://x.co/auth/v1/user", "eyJanon", "Bearer token"]);
+  await supabaseApi(old, answer({ ok: 1 })).rpc("ai_begin_step", { p: {} });
+  assertEquals([calls[1].headers.apikey, calls[1].headers.Authorization], ["eyJservice", "Bearer eyJservice"]);
+  await supabaseApi(fresh, answer({ ok: 1 })).rpc("ai_begin_step", { p: {} });
+  assertEquals([calls[2].headers.apikey, calls[2].headers.Authorization], ["sb_secret_1", undefined]);
+  assertEquals(await supabaseApi(fresh, answer({ signedURL: "/object/sign/ai-material/a/b.png?token=1" })).fileUrl("a/b.png"), "https://x.co/storage/v1/object/sign/ai-material/a/b.png?token=1");
+
+  const code = (promise) => promise.then(() => "ok", (error) => error.code);
+  assertEquals(await code(supabaseApi(old, answer({ code: "PGRST202" }, 404)).rpc("ai_begin_step", {})), "not_configured");
+  assertEquals(await code(supabaseApi(old, answer({ code: "57014" }, 500)).rpc("ai_begin_step", {})), "unavailable");
+  assertEquals(await code(supabaseApi(old, answer({}, 403)).userId("token")), "signed_out");
+  assertEquals(await code(supabaseApi(old, answer({}, 200)).userId("")), "signed_out");
+  assertEquals([supabaseApi(old).isService("eyJservice"), supabaseApi(old).isService("eyJservic"), supabaseApi(old).isService(null), supabaseApi(settings({})).isService("")], [true, false, false, false]);
+});

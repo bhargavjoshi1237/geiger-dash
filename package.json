@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test \"lib/**/*.test.js\" \"lib/**/*.test.mjs\"",
+    "test:functions": "deno test --no-check --no-lock -A --config supabase/functions/ai-gateway/deno.json supabase/functions/tests/",
+    "functions:deploy": "supabase functions deploy ai-gateway --use-api",
     "db:push": "geiger-orm push",
     "sitemap:refresh": "node scripts/refresh-sitemap.mjs",
     "email:migrate": "node --env-file=.env scripts/run-email-migrations.mjs",

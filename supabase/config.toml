@@ -1,0 +1,7 @@
+project_id = "geiger"
+
+# The function checks the person's sign-in itself, with the sign-in server.
+[functions.ai-gateway]
+verify_jwt = false
+entrypoint = "./functions/ai-gateway/index.js"
+import_map = "./functions/ai-gateway/deno.json"
