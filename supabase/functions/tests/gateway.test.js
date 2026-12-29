@@ -109,6 +109,20 @@ test("tool calls work the same for an OpenAI-compatible model, with its reasonin
   await t.close();
 });
 
+test("a call id used before gets one of its own, and goes back with its result", async () => {
+  const again = { id: "call_0", name: "read_event", input: { part: "date" } };
+  const t = await setup({ model: "deepseek-flash", script: [chatTurn({ tool: again }), chatTurn({ tool: again }), chatTurn({ text: "Done." })] });
+  await t.open();
+  const first = (await t.step({ kind: "message", text: "Go" })).last.calls[0].id;
+  const second = (await t.step({ kind: "results", results: [{ id: first, content: "one" }] })).last.calls[0].id;
+  assertEquals(first, "call_0");
+  assert(second.startsWith("call_") && second !== first);
+  assertEquals((await t.step({ kind: "results", results: [{ id: second, content: "two" }] })).text, "Done.");
+  const { messages } = t.fake.requests[2].body;
+  assertEquals(messages.filter((m) => m.role === "tool").map((m) => [m.tool_call_id, m.content]), [[first, "one"], [second, "two"]]);
+  await t.close();
+});
+
 test("a new message closes tool calls that never ran", async () => {
   const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} } }), claudeTurn({ text: "Fine." })] });
   await t.open();

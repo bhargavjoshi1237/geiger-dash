@@ -83,6 +83,8 @@ export async function* streamOpenAI({ model, apiKey, instructions, tools, messag
   let finish = null;
   let usage = usageOf();
   const calls = [];
+  // Some providers count their calls from zero in every reply; the app needs each call to have its own id.
+  const used = new Set(messages.flatMap(({ content }) => content.filter((block) => block.type === "tool_use").map((block) => block.id)));
   for await (const chunk of serverEvents(response.body)) {
     if (chunk.usage) {
       usage = usageOf(chunk.usage);
@@ -104,7 +106,9 @@ export async function* streamOpenAI({ model, apiKey, instructions, tools, messag
     for (const part of delta.tool_calls ?? []) {
       const index = part.index ?? 0;
       if (!calls[index]) {
-        calls[index] = { id: part.id || `call_${crypto.randomUUID()}`, name: part.function?.name ?? "", input: "" };
+        const id = part.id && !used.has(part.id) ? part.id : `call_${crypto.randomUUID()}`;
+        used.add(id);
+        calls[index] = { id, name: part.function?.name ?? "", input: "" };
         yield { type: "tool_start", id: calls[index].id, name: calls[index].name };
       }
       calls[index].input += part.function?.arguments ?? "";
