@@ -190,7 +190,7 @@ export function AuthForm({ next, initialError = "", autoProvider = "", pattern }
           className="inline-flex w-fit items-center gap-2 text-white transition-opacity hover:opacity-80"
         >
           <Logo size={20} />
-          <span className="text-sm font-semibold">Geiger Studio</span>
+          <span className="text-sm font-semibold">Geiger Studios</span>
         </Link>
 
         <div className="flex flex-1 items-center justify-center py-12">

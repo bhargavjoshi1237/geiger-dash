@@ -32,6 +32,7 @@ const websiteJsonLd = {
       "@type": "WebSite",
       "@id": "https://geiger.studio/#website",
       name: "Geiger Studios",
+      alternateName: "Geiger",
       url: "https://geiger.studio/",
       publisher: { "@id": "https://geiger.studio/#organization" },
     },
@@ -91,7 +92,7 @@ export default function Home() {
           <div className="max-w-3xl">
             <h1 className="mb-4 text-2xl font-semibold text-foreground sm:text-3xl">Built to Manage. Designed to Create</h1>
             <p className="mb-6 text-sm text-muted-foreground sm:text-base">
-              Geiger is one workspace for the apps a team runs on. Sell tickets with Events, collect requests with
+              Geiger Studios is one workspace for the apps a team runs on. Sell tickets with Events, collect requests with
               Forms, plan the work in Flow, think together on a canvas in Notes, and ask Grey what&apos;s in your files.
               One sign-in, one team, one bill.
             </p>

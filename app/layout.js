@@ -1,7 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
-import { SystemFavicon } from "@/components/system-favicon";
 import { PlanBanner } from "@/components/billing/plan_banner";
 import { AnnouncementMount } from "@/components/announcements/announcement-mount";
 // Subpath import: the barrel would drag every component (and their optional
@@ -51,7 +50,6 @@ export default async function RootLayout({ children }) {
       <body suppressHydrationWarning
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <SystemFavicon />
         <ThemeProvider
           attribute="class"
           defaultTheme="system"

@@ -6,7 +6,7 @@ import { HELP_HOME_SLUG } from "@/lib/docs/paths";
 export async function generateMetadata({ searchParams }) {
   const preview = (await searchParams)?.preview === "1";
   return {
-    title: { absolute: "Help Center - Geiger Studio" },
+    title: { absolute: "Help Center - Geiger Studios" },
     description: "Guides for the Geiger suite: setting up your organization, running projects, and using each product.",
     alternates: { canonical: "/help" },
     robots: preview ? { index: false, follow: false } : undefined,
