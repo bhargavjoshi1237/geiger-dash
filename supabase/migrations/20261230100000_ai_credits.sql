@@ -436,7 +436,8 @@ begin
     return jsonb_build_object('error', 'nothing_to_continue');
   end if;
 
-  if v_kind <> 'message' then
+  -- Reading a file is one call the person asked for, so the limits on long runs don't apply to it.
+  if v_kind in ('results', 'continue') then
     if v_session.message_steps >= 40 then return jsonb_build_object('error', 'too_many_steps'); end if;
     if v_session.message_credits >= v_session.pause_at then
       if p->>'confirm' is distinct from 'true' then return jsonb_build_object('error', 'confirm_spend', 'spent', v_session.message_credits); end if;

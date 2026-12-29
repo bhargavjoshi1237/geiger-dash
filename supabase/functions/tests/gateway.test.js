@@ -272,6 +272,8 @@ test("a file is read once, paid for, and removed; another session's file is refu
   const answer = claudeTurn({ text: "Summer Gala, 5 May" });
   const t = await setup({ script: [answer] });
   const { sessionId } = await t.open();
+  // The limits on a long run are for the run, not for a file the person adds next.
+  await t.db.exec("update ai.sessions set message_steps = 40, message_credits = 60");
   const reply = await t.step({ kind: "read", file: { path: `${sessionId}/poster.pdf`, type: "application/pdf" } });
   assertEquals([reply.last.type, reply.last.text], ["read", "Summer Gala, 5 May"]);
   assert(reply.last.charged > 0);
