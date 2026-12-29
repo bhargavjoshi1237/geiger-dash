@@ -16,6 +16,8 @@ Prices, models and limits are rows in `ai.models`. A new key's name must start w
 
 An app server opens a session with `ai_open_session`, after checking the person may edit the thing they are working on. It saves the instructions and tools; the browser never sends them.
 
+A file to read goes in the `ai-material` bucket under `<session id>/<file>`, where the name holds only letters, digits, `.`, `_` and `-`. Before an app server hands out that upload link, it asks `ai_session_owner` whether the session is this person's.
+
 The browser then sends one step at a time:
 
 ```
