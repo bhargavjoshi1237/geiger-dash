@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowRight, Check, FolderKanban, LayoutGrid, Loader2, Minus, Plus, Users, Wrench } from "lucide-react";
+import { ArrowDown, ArrowRight, Check, Coins, FolderKanban, LayoutGrid, Loader2, Minus, Plus, Users, Wrench } from "lucide-react";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@geiger/ui";
+import { creditsPath } from "@/lib/billing/credit_packs";
 import { needsTrialApps } from "@/lib/billing/entitlements";
 import { quoteCheckout } from "@/lib/billing/quote";
 import { INCLUDED_PRODUCT_IDS, createPricing, metricConfig, products as CATALOG } from "@/lib/pricing/plans";
@@ -49,11 +50,10 @@ const TEAM = [
 const USAGE_LEVELS = ["Light", "Medium", "Heavy"];
 const USAGE_ROWS = [
   { id: "storage", label: "Storage", allowance: "storageAllowance", cost: "storageCost" },
-  { id: "aiCredits", label: "AI credits", allowance: "aiAllowance", cost: "aiCost" },
   { id: "emails", label: "Emails", allowance: "emailAllowance", cost: "emailCost" },
   { id: "edgeData", label: "CDN delivery", allowance: null, cost: "edgeDataCost" },
 ];
-const LIGHT_USAGE = { storage: 0, aiCredits: 0, emails: 0, edgeData: 0 };
+const LIGHT_USAGE = { storage: 0, emails: 0, edgeData: 0 };
 
 // Starter selection when the org has no purchased plan yet.
 const STARTER_PLAN_ID = "plus";
@@ -110,7 +110,6 @@ function plural(count, one, many) {
 }
 
 function usageAmount(id, value) {
-  if (id === "aiCredits") return wholeNumber.format(value);
   if (id === "emails") return value ? `${compact.format(value / 1000)}k` : "None";
   if (id === "edgeData" && !value) return "None";
   return value >= 1000 ? `${compact.format(value / 1000)} TB` : `${wholeNumber.format(value)} GB`;
@@ -217,6 +216,7 @@ export function PlanConfigurator({
   entitlementsByOrg = {},
   initialOrgId = "",
   canStartTrial = false,
+  canBuyCredits = false,
 }) {
   const router = useRouter();
   const pricing = useMemo(() => createPricing(pricingConfig, pricingVersionId), [pricingConfig, pricingVersionId]);
@@ -293,7 +293,7 @@ export function PlanConfigurator({
   };
 
   // Projects/seats below the allowance are sent at the allowance so a purchase records the plan's full grant.
-  const metrics = useMemo(() => {
+  const chosenMetrics = useMemo(() => {
     const usageMetrics = Object.fromEntries(
       usagePresets.map((preset) => [preset.id, usageMetric(preset, plan, ownedMetrics, usage[preset.id])]),
     );
@@ -310,12 +310,12 @@ export function PlanConfigurator({
     [ownedProducts, apps, extras],
   );
 
-  // Checkout charges from this same quote.
+  // Checkout charges from this same quote, which also works out the AI credits.
   const quote = useMemo(
-    () => quoteCheckout(pricing, { entitlements, planId: plan.id, selectedProducts, metrics, isYearly }),
-    [pricing, entitlements, plan.id, selectedProducts, metrics, isYearly],
+    () => quoteCheckout(pricing, { entitlements, planId: plan.id, selectedProducts, metrics: chosenMetrics, isYearly }),
+    [pricing, entitlements, plan.id, selectedProducts, chosenMetrics, isYearly],
   );
-  const { estimate } = quote;
+  const { estimate, metrics } = quote;
   const dueToday = quote.dueCents / 100;
   const noChange = quote.kind === "none";
   const added = estimate.total - (hasSubscription ? entitlements.monthlyTotal : 0);
@@ -337,6 +337,8 @@ export function PlanConfigurator({
       const amount = usageAmount(preset.id, metrics[preset.id] - included);
       push(`${preset.label} ${included > 0 ? "+" : ""}${amount}`, estimate[preset.cost]);
     }
+    // Only an org that bought extra credits inside its plan, before packs, has this line.
+    push(`AI credits +${wholeNumber.format(metrics.aiCredits - plan.aiAllowance)}`, estimate.aiCost);
     push(`Transfer +${usageAmount("storage", metrics.bandwidth - metrics.storage * 5)}`, estimate.bandwidthCost);
     // Extras carry no plan allowance, so each selected one is billed at its own price.
     for (const product of extraProducts) {
@@ -457,6 +459,7 @@ export function PlanConfigurator({
                     { icon: Wrench, value: includedApps(p, "addon"), one: "tool", many: "tools" },
                     { icon: FolderKanban, value: p.projectAllowance, one: "project", many: "projects" },
                     { icon: Users, value: p.seatAllowance, one: "person", many: "people" },
+                    { icon: Coins, value: wholeNumber.format(p.aiAllowance), many: "AI credits", wide: true },
                   ];
                   return (
                     <button
@@ -485,8 +488,8 @@ export function PlanConfigurator({
                       </span>
                       <span className="@container mt-4 border-t border-border pt-3 text-[13px]">
                         <span className="grid gap-2 @[11rem]:grid-cols-2">
-                          {limits.map(({ icon: Icon, value, one, many }) => (
-                            <span key={many} className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                          {limits.map(({ icon: Icon, value, one, many, wide }) => (
+                            <span key={many} className={cn("flex min-w-0 items-center gap-1.5 whitespace-nowrap", wide && "@[11rem]:col-span-2")}>
                               <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                               <span className="font-medium tabular-nums">{value}</span>
                               <span className="text-muted-foreground">{value === 1 ? one : many}</span>
@@ -628,6 +631,18 @@ export function PlanConfigurator({
                       })}
                     </div>
                   ))}
+                  <div className="grid gap-y-1 px-4 py-3 sm:grid-cols-4 sm:items-center sm:px-0">
+                    <span className="text-sm font-medium sm:px-4">AI credits</span>
+                    <p className="text-[13px] text-muted-foreground sm:col-span-3 sm:px-4">
+                      <span className="font-medium tabular-nums text-foreground">{wholeNumber.format(metrics.aiCredits)} a month.</span>{" "}
+                      Extra credits cost {money(usageRates.aiPer1000)} per 1,000, paid once and kept until used.{" "}
+                      {canBuyCredits && entitlements?.hasSubscription ? (
+                        <Link href={creditsPath(selectedOrgId)} className="font-medium text-foreground underline underline-offset-[3px]">
+                          Buy Credits
+                        </Link>
+                      ) : null}
+                    </p>
+                  </div>
                 </div>
               </div>
             </section>
@@ -731,7 +746,7 @@ export function PlanConfigurator({
               {noChange ? null : (
                 <p className="text-[13px] leading-5 text-muted-foreground">
                   {quote.kind === "extend"
-                    ? `For the ${plural(quote.daysLeft, "day", "days")} left on your plan. Its end date stays the same.${quote.usageInFull ? " AI credits and emails are charged in full." : ""}`
+                    ? `For the ${plural(quote.daysLeft, "day", "days")} left on your plan. Its end date stays the same.${quote.usageInFull ? " Emails are charged in full." : ""}`
                     : `Starts a new ${isYearly ? "year" : "month"} today.`}
                 </p>
               )}

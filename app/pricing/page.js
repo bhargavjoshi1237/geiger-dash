@@ -9,6 +9,7 @@ import { PublicPageHero } from "@/components/public-page-hero";
 import { displayFont } from "@/components/suite-landing/display_font";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button } from "@geiger/ui";
 import { getOrgEntitlements } from "@/lib/billing/entitlements";
+import { getAiCredits } from "@/lib/billing/credits";
 import { getUserPlan } from "@/lib/billing/store";
 import { getPricing } from "@/lib/pricing/queries";
 
@@ -32,6 +33,8 @@ export default async function PricingPage({ searchParams }) {
   let entitlementsByOrg = {};
   // The cardless trial can be started once per user, and only without a live (trialing/active) plan.
   let canStartTrial = false;
+  // Packs are only linked once the database can hold them.
+  let canBuyCredits = false;
   if (isAuthed) {
     const { data } = await supabase
       .from("organizations")
@@ -43,7 +46,11 @@ export default async function PricingPage({ searchParams }) {
       (data || []).map((org) => [org.id, getOrgEntitlements(org)]),
     );
 
-    const userPlan = await getUserPlan(user.id);
+    const [userPlan, balance] = await Promise.all([
+      getUserPlan(user.id),
+      organizations.length ? getAiCredits(organizations[0].id) : null,
+    ]);
+    canBuyCredits = Boolean(balance);
     canStartTrial =
       !userPlan?.trialStartedAt &&
       userPlan?.status !== "active" &&
@@ -89,6 +96,7 @@ export default async function PricingPage({ searchParams }) {
             entitlementsByOrg={entitlementsByOrg}
             initialOrgId={initialOrgId}
             canStartTrial={canStartTrial}
+            canBuyCredits={canBuyCredits}
           />
 
           {page.showBeta ? (

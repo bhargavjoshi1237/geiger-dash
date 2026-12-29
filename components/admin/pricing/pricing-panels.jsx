@@ -29,7 +29,6 @@ const RATES = [
 ];
 const STEPS = [
   ["storage", "Storage", "GB"],
-  ["aiCredits", "AI credits", "credits"],
   ["emails", "Emails", "emails"],
   ["edgeData", "Edge delivery", "GB"],
 ];

@@ -53,13 +53,16 @@ export async function createCheckoutAction(payload = {}) {
     if (getPlanRank(planId) < entitlements.planRank) return { error: "downgrade_blocked" };
     const missingOwnedProduct = entitlements.unlockedProducts.some((id) => !purchasableProducts.includes(id));
     if (missingOwnedProduct) return { error: "downgrade_blocked" };
+    // AI credits aren't chosen here: the quote below works them out.
     const belowMetricFloor = Object.entries(entitlements.currentMetrics || {}).some(
-      ([key, ownedValue]) => !(Number(metrics[key]) >= Number(ownedValue)),
+      ([key, ownedValue]) => key !== "aiCredits" && !(Number(metrics[key]) >= Number(ownedValue)),
     );
     if (belowMetricFloor) return { error: "downgrade_blocked" };
   }
 
   const quote = quoteCheckout(pricing, { entitlements, planId, selectedProducts: purchasableProducts, metrics, isYearly });
+  // A page opened before credits left the plan can still ask for a different amount; it's refreshed rather than charged a total it didn't show.
+  if (metrics.aiCredits !== undefined && metrics.aiCredits !== quote.metrics.aiCredits) return { error: "price_changed" };
   if (quote.kind === "none") return { error: "no_change" };
   const { interval, dueCents: amountCents, periodEnd } = quote;
   const { selectedPlan } = quote.estimate;
@@ -92,7 +95,7 @@ export async function createCheckoutAction(payload = {}) {
       planKey: selectedPlan.id,
       billingInterval: interval,
       products: productIds,
-      metrics,
+      metrics: quote.metrics,
       pricingVersionId: pricing.versionId,
       periodEnd,
     },
