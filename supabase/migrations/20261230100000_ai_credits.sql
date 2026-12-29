@@ -495,7 +495,7 @@ begin
 end;
 $$;
 
--- Saves the reply, charges what was used up to what was reserved, and gives the rest back. Safe to call twice.
+-- Saves the reply, charges what was used and gives the rest back. Safe to call twice.
 create or replace function public.ai_finish_step(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -524,7 +524,9 @@ begin
   select * into v_model from ai.models m where m.id = v_step.model_id;
   if v_in + v_read + v_write > v_model.long_prompt_tokens then v_factor := v_model.long_prompt_multiplier; end if;
   v_cost := (v_in * v_model.input_price + v_read * v_model.cache_read_price + v_write * v_model.cache_write_price + v_out * v_model.output_price) * v_factor / 1000000;
-  if v_status <> 'failed' then v_charge := least(v_step.reserved, round(v_cost * ai.credits_per_usd(), 4)); end if;
+  if v_status <> 'failed' then v_charge := round(v_cost * ai.credits_per_usd(), 4); end if;
+  -- A file's size is only guessed beforehand, so reading one is charged as it was; a chat never costs more than it reserved.
+  if v_step.kind = 'chat' then v_charge := least(v_step.reserved, v_charge); end if;
 
   update ai.accounts a set reserved = greatest(0, a.reserved - v_step.reserved) where a.organization_id = v_step.organization_id;
   perform ai.take_credits(v_step.organization_id, v_charge);

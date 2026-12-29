@@ -415,6 +415,29 @@ test("a file is read once, paid for, and removed; another session's file is refu
   await t.close();
 });
 
+test("a long file is charged what it really cost, and never takes the balance below zero", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Contents", usage: { input_tokens: 190000, output_tokens: 1 }, output: 4000 })] });
+  const { sessionId } = await t.open();
+  const read = () => t.step({ kind: "read", file: { path: `${sessionId}/big.pdf`, type: "application/pdf" } });
+  const first = await read();
+  // 190,000 in at $0.10 and 4,000 out at $0.50 per million, five times that past 100,000, doubled.
+  assertAlmostEquals(first.last.charged, 21, 1e-6);
+  assert(Number((await t.steps())[0].reserved) < 21);
+  assertAlmostEquals(first.last.credits.left, 229, 1e-6);
+  await t.db.query("select ai.take_credits($1, 224)", [ORG]);
+  assertEquals((await read()).last.credits.left, 0);
+  assertEquals((await read()).error, "no_credits");
+  await t.close();
+});
+
+test("a chat is never charged more than it reserved", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Hello.", usage: { input_tokens: 90000, output_tokens: 1 } })] });
+  await t.open();
+  const reply = await t.step({ kind: "message", text: "Hi" });
+  assertEquals(reply.last.charged, Number((await t.steps())[0].reserved));
+  await t.close();
+});
+
 test("only a plain file name in the session's own folder is ever signed or removed", async () => {
   const t = await setup({ script: [claudeTurn({ text: "Doors 7pm" })] });
   const { sessionId } = await t.open();
