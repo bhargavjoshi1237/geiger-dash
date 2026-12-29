@@ -338,7 +338,7 @@ export function PlanConfigurator({
       push(`${preset.label} ${included > 0 ? "+" : ""}${amount}`, estimate[preset.cost]);
     }
     // Only an org that bought extra credits inside its plan, before packs, has this line.
-    push(`AI credits +${wholeNumber.format(metrics.aiCredits - plan.aiAllowance)}`, estimate.aiCost);
+    push(`AI credits +${wholeNumber.format(estimate.extraCredits)}`, estimate.aiCost);
     push(`Transfer +${usageAmount("storage", metrics.bandwidth - metrics.storage * 5)}`, estimate.bandwidthCost);
     // Extras carry no plan allowance, so each selected one is billed at its own price.
     for (const product of extraProducts) {

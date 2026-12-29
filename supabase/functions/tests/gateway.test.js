@@ -525,6 +525,7 @@ test("allowances follow the plan, extras, the live price list and trials", async
   assertEquals(await left({ ...paid("pro"), status: "trialing" }), 25);
   await t.db.query("insert into public.pricing_versions (config) values ($1)", [JSON.stringify({ plans: [{ id: "plus", aiAllowance: 700 }], betaPlan: { aiAllowance: 10 } })]);
   assertEquals(await left(paid("plus")), 700);
+  assertEquals(await left(paid("plus", 20, { planSnapshot: { aiAllowance: 1000 }, metrics: { aiCredits: 1500, aiIncluded: 1000 } })), 1500);
   assertEquals(await left({ planKey: "beta", status: "active" }), 10);
   await t.close();
 });
