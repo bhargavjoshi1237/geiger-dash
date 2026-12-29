@@ -104,8 +104,7 @@ create index if not exists steps_running_idx on ai.steps (organization_id, creat
 
 -- One row per organization, locked while credits move.
 create table if not exists ai.accounts (
-  organization_id uuid primary key references public.organizations(id) on delete cascade,
-  reserved numeric(14,4) not null default 0 check (reserved >= 0)
+  organization_id uuid primary key references public.organizations(id) on delete cascade
 );
 
 -- Plan credits used in one month. The allowance isn't stored, so a plan change counts at once.
@@ -247,7 +246,9 @@ begin
     return jsonb_build_object('active', false, 'allowance', 0, 'used', 0, 'extra', 0, 'left', 0, 'resetsAt', null);
   end if;
   select coalesce(sum(g.remaining), 0) into v_extra from ai.grants g where g.organization_id = p_org;
-  select coalesce(max(a.reserved), 0) into v_reserved from ai.accounts a where a.organization_id = p_org;
+  -- A step older than ten minutes was never finished, so what it reserved is free again.
+  select coalesce(sum(t.reserved), 0) into v_reserved from ai.steps t
+   where t.organization_id = p_org and t.status = 'running' and t.created_at > now() - interval '10 minutes';
   if v_plan.one_off then
     if not exists (
       select 1 from ai.grants g join public.organizations o on o.id = p_org
@@ -408,14 +409,9 @@ begin
   insert into ai.accounts (organization_id) values (v_session.organization_id) on conflict do nothing;
   perform 1 from ai.accounts a where a.organization_id = v_session.organization_id for update;
 
-  -- A step nobody finished gives its credits back after ten minutes.
-  with stale as (
-    update ai.steps t set status = 'released', finished_at = now()
-     where t.organization_id = v_session.organization_id and t.status = 'running' and t.created_at < now() - interval '10 minutes'
-    returning t.reserved
-  )
-  update ai.accounts a set reserved = greatest(0, a.reserved - (select coalesce(sum(stale.reserved), 0) from stale))
-   where a.organization_id = v_session.organization_id;
+  -- A step nobody finished is closed after ten minutes, so its conversation isn't busy for ever.
+  update ai.steps t set status = 'released', finished_at = now()
+   where t.organization_id = v_session.organization_id and t.status = 'running' and t.created_at <= now() - interval '10 minutes';
   if exists (select 1 from ai.steps t where t.session_id = v_session.id and t.status = 'running') then return jsonb_build_object('error', 'busy'); end if;
 
   select * into v_model from ai.models m
@@ -483,7 +479,6 @@ begin
   values (v_session.id, v_request, v_session.organization_id, v_session.project_id, v_session.product, v_session.user_id, v_model.id,
           case when v_kind = 'read' then 'read' else 'chat' end, ceil((v_input + v_output * v_rate) * 10000) / 10000)
   returning * into v_step;
-  update ai.accounts a set reserved = a.reserved + v_step.reserved where a.organization_id = v_session.organization_id;
   if v_content is not null then
     insert into ai.messages (session_id, position, role, content) values (v_session.id, v_position + 1, 'user', v_content);
   end if;
@@ -533,7 +528,6 @@ begin
   -- A file's size is only guessed beforehand, so reading one is charged as it was; a chat never costs more than it reserved.
   if v_step.kind = 'chat' then v_charge := least(v_step.reserved, v_charge); end if;
 
-  update ai.accounts a set reserved = greatest(0, a.reserved - v_step.reserved) where a.organization_id = v_step.organization_id;
   perform ai.take_credits(v_step.organization_id, v_charge);
   update ai.steps t set status = v_status, charged = v_charge, cost_usd = v_cost, input_tokens = v_in, cache_read_tokens = v_read,
          cache_write_tokens = v_write, output_tokens = v_out, error = left(p->>'error', 300), finished_at = now()

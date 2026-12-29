@@ -581,6 +581,19 @@ test("a step nobody finished gives its credits back, and finishing twice charges
   await t.close();
 });
 
+test("a step nobody finished stops lowering the balance by itself", async () => {
+  const t = await setup();
+  await t.open();
+  await t.rpc("ai_begin_step", { p: { token_hash: await sha("session"), user_id: OWNER, request_id: crypto.randomUUID(), kind: "message", text: "Hi", keys: ["AI_KEY_ANTHROPIC"] } });
+  assertAlmostEquals((await t.credits()).left, 250 - (await t.reserved()), 1e-6);
+  assert((await t.reserved()) > 0);
+  await t.db.exec("update ai.steps set created_at = now() - interval '9 minutes'");
+  assert((await t.credits()).left < 250);
+  await t.db.exec("update ai.steps set created_at = now() - interval '10 minutes'");
+  assertEquals((await t.credits()).left, 250);
+  await t.close();
+});
+
 test("browser roles can only read their own balance", async () => {
   const t = await setup();
   const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
