@@ -8,6 +8,7 @@ import { cleanMetrics, products as PRODUCT_CATALOG } from "@/lib/pricing/plans";
 import { getLivePricing } from "@/lib/pricing/queries";
 import { recordPendingCheckout } from "@/lib/billing/store";
 import { getOrgEntitlements } from "@/lib/billing/entitlements";
+import { quoteCheckout } from "@/lib/billing/quote";
 
 const PRODUCT_NAMES = new Map(PRODUCT_CATALOG.map((p) => [p.id, p.name]));
 
@@ -45,7 +46,7 @@ export async function createCheckoutAction(payload = {}) {
   const pricing = await getLivePricing();
   if (!pricing) return { error: "session_failed" };
   if (pricingVersionId !== pricing.versionId) return { error: "price_changed" };
-  const { computeEstimate, getPlanRank, yearlyMultiplier } = pricing;
+  const { getPlanRank } = pricing;
 
   // Validate org membership through the user's own (RLS-scoped) client: a select
   // that returns the row proves the user belongs to it. metadata is fetched too
@@ -83,26 +84,12 @@ export async function createCheckoutAction(payload = {}) {
     if (belowMetricFloor) return { error: "downgrade_blocked" };
   }
 
-  const { selectedPlan, total } = computeEstimate({ planId, selectedProducts: purchasableProducts, metrics });
-  const multiplier = isYearly ? yearlyMultiplier : 1;
+  const quote = quoteCheckout(pricing, { entitlements, planId, selectedProducts: purchasableProducts, metrics, isYearly });
+  if (quote.kind === "none") return { error: "no_change" };
+  const { interval, dueCents: amountCents, periodEnd } = quote;
+  const { selectedPlan } = quote.estimate;
+  if (!Number.isFinite(amountCents)) return { error: "session_failed" };
 
-  // Charge only the incremental difference over what the org already paid —
-  // normalize both totals to a monthly figure before comparing so switching
-  // billing interval (monthly <-> yearly) mid-upgrade can't skew the delta.
-  const currentMonthlyTotal = hasPaidPlan ? entitlements.monthlyTotal : 0;
-  const deltaMonthly = Math.max(0, total - currentMonthlyTotal);
-  const amountCents = Math.round(deltaMonthly * multiplier * 100);
-
-  if (hasPaidPlan && deltaMonthly <= 0) {
-    return { error: "no_change" };
-  }
-
-  // Stripe rejects charges under $0.50.
-  if (!Number.isFinite(amountCents) || amountCents < 50) {
-    return { error: "amount_too_low" };
-  }
-
-  const interval = isYearly ? "year" : "month";
   const productIds = purchasableProducts.filter((id) => PRODUCT_NAMES.has(id));
   const productList = productIds.map((id) => PRODUCT_NAMES.get(id));
   const descriptionPrefix = hasPaidPlan ? "Upgrade — " : "";
@@ -163,6 +150,7 @@ export async function createCheckoutAction(payload = {}) {
       organizationId,
       customerEmail: user.email || null,
       pricingVersionId: pricing.versionId,
+      periodEnd,
     });
     if (!recorded) {
       await stripe.checkout.sessions.expire(session.id).catch((error) => {

@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@geiger/ui";
 import { needsTrialApps } from "@/lib/billing/entitlements";
+import { quoteCheckout } from "@/lib/billing/quote";
 import { INCLUDED_PRODUCT_IDS, createPricing, metricConfig, products as CATALOG } from "@/lib/pricing/plans";
 // The catalog is icon-free so the server can import it; icons live beside it.
 import { PRODUCT_ICONS, FallbackProductIcon } from "@/lib/pricing/product-icons";
@@ -219,7 +220,7 @@ export function PlanConfigurator({
 }) {
   const router = useRouter();
   const pricing = useMemo(() => createPricing(pricingConfig, pricingVersionId), [pricingConfig, pricingVersionId]);
-  const { plans, products, productCategories, usageRates, usageSteps, yearlyMultiplier, trialDays, page, computeEstimate, getPlan, getPlanRank, includedApps } = pricing;
+  const { plans, products, productCategories, usageRates, usageSteps, yearlyMultiplier, trialDays, page, getPlan, getPlanRank, includedApps } = pricing;
   const usagePresets = useMemo(() => USAGE_ROWS.map((row) => ({ ...row, add: [0, ...usageSteps[row.id]] })), [usageSteps]);
   const categoryRates = useMemo(() => Object.fromEntries(productCategories.map((c) => [c.id, c.rate])), [productCategories]);
   const monthsFree = 12 - yearlyMultiplier;
@@ -252,7 +253,9 @@ export function PlanConfigurator({
     [products, ownedProducts],
   );
   const plan = plans.find((p) => p.id === planId) || plans[0];
-  const isYearly = billing === "year";
+  // A yearly plan only changes within its year, so monthly isn't offered.
+  const ownsYearly = hasSubscription && entitlements.billingInterval === "year";
+  const isYearly = ownsYearly || billing === "year";
   const multiplier = isYearly ? yearlyMultiplier : 1;
   const per = isYearly ? "/yr" : "/mo";
 
@@ -307,15 +310,15 @@ export function PlanConfigurator({
     [ownedProducts, apps, extras],
   );
 
-  const estimate = useMemo(
-    () => computeEstimate({ planId: plan.id, selectedProducts, metrics }),
-    [computeEstimate, plan.id, selectedProducts, metrics],
+  // Checkout charges from this same quote.
+  const quote = useMemo(
+    () => quoteCheckout(pricing, { entitlements, planId: plan.id, selectedProducts, metrics, isYearly }),
+    [pricing, entitlements, plan.id, selectedProducts, metrics, isYearly],
   );
-
-  // "Due today" mirrors the server's delta charge: only the increase over what the org already pays is billed.
-  const currentMonthlyTotal = hasSubscription ? entitlements.monthlyTotal : 0;
-  const dueToday = Math.max(0, estimate.total - currentMonthlyTotal) * multiplier;
-  const noChange = hasSubscription && dueToday <= 0;
+  const { estimate } = quote;
+  const dueToday = quote.dueCents / 100;
+  const noChange = quote.kind === "none";
+  const added = estimate.total - (hasSubscription ? entitlements.monthlyTotal : 0);
 
   // Monthly receipt lines past the plan price; only what's actually charged.
   const lines = useMemo(() => {
@@ -381,8 +384,6 @@ export function PlanConfigurator({
         toast.error("You don't have access to that organization.");
       } else if (result?.error === "stripe_unconfigured") {
         toast.error("Payments aren't set up yet, so checkout is unavailable.");
-      } else if (result?.error === "amount_too_low") {
-        toast.error("That total is below the minimum charge amount.");
       } else if (result?.error === "no_change") {
         toast.error("There's nothing new to purchase for this configuration.");
       } else if (result?.error === "downgrade_blocked") {
@@ -438,7 +439,7 @@ export function PlanConfigurator({
             {page.plansDescription}
           </p>
         </div>
-        <SegmentedTabs tabs={billingTabs} value={billing} onChange={setBilling} className="shrink-0" />
+        <SegmentedTabs tabs={ownsYearly ? billingTabs.slice(1) : billingTabs} value={isYearly ? "year" : "month"} onChange={setBilling} className="shrink-0" />
       </div>
 
       <div id="plan-builder" className="mt-12 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_352px]">
@@ -708,16 +709,32 @@ export function PlanConfigurator({
 
           {hasSubscription ? (
             <dl className="flex flex-col gap-2.5 border-t border-border px-6 py-5 text-sm">
-              {currentMonthlyTotal > 0 ? (
+              {quote.kind === "extend" ? (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-muted-foreground">You already pay</dt>
-                  <dd className="tabular-nums">−{money(currentMonthlyTotal * multiplier)}</dd>
+                  <dt className="text-muted-foreground">Added to your plan</dt>
+                  <dd className="tabular-nums">
+                    {money(added * multiplier)}
+                    {per}
+                  </dd>
+                </div>
+              ) : null}
+              {quote.creditCents > 0 ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">{ownsYearly || !isYearly ? "You already pay" : "Unused days on your plan"}</dt>
+                  <dd className="tabular-nums">−{money(quote.creditCents / 100)}</dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-3 font-semibold">
                 <dt>Due today</dt>
                 <dd className="tabular-nums">{money(dueToday)}</dd>
               </div>
+              {noChange ? null : (
+                <p className="text-[13px] leading-5 text-muted-foreground">
+                  {quote.kind === "extend"
+                    ? `For the ${plural(quote.daysLeft, "day", "days")} left on your plan. Its end date stays the same.${quote.usageInFull ? " AI credits and emails are charged in full." : ""}`
+                    : `Starts a new ${isYearly ? "year" : "month"} today.`}
+                </p>
+              )}
             </dl>
           ) : null}
 
