@@ -96,6 +96,12 @@ create or replace function ai.thread(p_session uuid, p_until integer default nul
    where s.id = p_session
 $$;
 
+-- What a chat without a name goes by: the person's own words. What they quoted comes before those, and files and notes after.
+create or replace function ai.name_from(p_text text)
+returns text language sql immutable set search_path = '' as $$
+  select nullif(left(btrim(split_part(regexp_replace(p_text, '^<quote>.*?</quote>', ''), E'\n\n<', 1), E' \n'), 200), '')
+$$;
+
 -- Opens a chat: the one named, the latest one, or a new one. The caller is an app server that has already checked the person may edit the subject.
 create or replace function public.ai_open_session(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -109,6 +115,7 @@ declare
   v_expires timestamptz := now() + interval '30 minutes';
   v_messages jsonb := '[]'::jsonb;
   v_used timestamptz;
+  v_name text;
 begin
   select array_agg(distinct op.organisition) into v_orgs
     from public.organization_project op join public.organizations o on o.id = op.organisition and o.deleted_at is null
@@ -125,7 +132,7 @@ begin
 
   delete from ai.sessions s where s.organization_id = v_org and not s.pinned and s.updated_at < now() - interval '90 days';
   -- Chats opened and never used.
-  delete from ai.sessions s where s.user_id = v_user and s.updated_at < now() - interval '1 day'
+  delete from ai.sessions s where s.user_id = v_user and s.updated_at < now() - interval '1 day' and s.id is distinct from (p->>'session_id')::uuid
      and not exists (select 1 from ai.messages m where m.session_id = s.id);
 
   if p->>'session_id' is not null then
@@ -160,6 +167,9 @@ begin
               where block->>'type' in ('text', 'tool_use', 'tool_result')
            ), 'at', m.created_at, 'position', m.position, 'rating', m.rating) order by m.position), '[]'::jsonb)
       into v_messages from ai.messages m where m.session_id = v_session.id;
+    -- Chats from before names were kept go by their first message.
+    select ai.name_from(block->>'text') into v_name from ai.messages m cross join lateral jsonb_array_elements(m.content) block
+     where m.session_id = v_session.id and m.role = 'user' and block->>'type' = 'text' order by m.position limit 1;
     select * into v_model from ai.models m where m.id = v_session.model_id;
   else
     insert into ai.sessions (organization_id, project_id, product, subject_id, user_id, model_id, version, instructions, tools, token_hash, expires_at)
@@ -172,7 +182,7 @@ begin
     'model', jsonb_build_object('id', v_model.id, 'label', v_model.label),
     'models', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'label', m.label, 'price', m.output_price) order by m.sort), '[]'::jsonb)
                  from ai.models m where m.enabled and p->'keys' ? m.key_name),
-    'messages', v_messages, 'credits', ai.credit_state(v_org), 'title', v_session.title, 'usedAt', v_used, 'context', ai.context_state(v_session.id),
+    'messages', v_messages, 'credits', ai.credit_state(v_org), 'title', coalesce(v_session.title, v_name), 'usedAt', v_used, 'context', ai.context_state(v_session.id),
     'summaries', (select coalesce(jsonb_agg(c.position order by c.position), '[]'::jsonb) from ai.summaries c where c.session_id = v_session.id)
   );
 end;
@@ -233,7 +243,7 @@ begin
     v_session.message_credits := 0;
     v_session.message_steps := 0;
     v_session.pause_at := 25;
-    v_session.title := coalesce(v_session.title, nullif(left(btrim(p->>'title'), 80), ''));
+    if v_last.position is null then v_session.title := coalesce(v_session.title, nullif(left(btrim(p->>'title'), 80), '')); end if;
   elsif v_kind = 'results' then
     if jsonb_array_length(v_pending) = 0 then return jsonb_build_object('error', 'nothing_to_answer'); end if;
     v_content := v_pending;
@@ -371,7 +381,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
            'id', c.id, 'title', c.title, 'pinned', c.pinned, 'updatedAt', c.updated_at, 'messages', c.messages, 'model', c.label
          ) order by c.pinned desc, c.updated_at desc), '[]'::jsonb)
     from (
-      select s.id, coalesce(s.title, left(said.first, 400)) as title, s.pinned, s.updated_at, said.messages, m.label
+      select s.id, coalesce(s.title, ai.name_from(said.first)) as title, s.pinned, s.updated_at, said.messages, m.label
         from ai.sessions s
         join ai.models m on m.id = s.model_id
         cross join lateral (
@@ -455,6 +465,7 @@ grant execute on function public.ai_manage_session(jsonb) to service_role;
 -- Run the function definitions of 20261230100000_ai_credits again afterwards: they are the ones from before.
 drop function if exists public.ai_manage_session(jsonb);
 drop function if exists public.ai_list_sessions(jsonb);
+drop function if exists ai.name_from(text);
 drop function if exists ai.thread(uuid, integer);
 drop function if exists ai.size_after_summary(uuid);
 drop function if exists ai.summary_end(uuid);

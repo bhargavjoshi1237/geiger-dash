@@ -255,6 +255,8 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
           send({ type: "compacting" });
           const done = await compact(step ?? await begin(request, { kind: "compact", request_id: crypto.randomUUID() }), send, stop.signal);
           if (step) return send({ type: "done", stop: "end_turn", calls: [], ...told(done), charged: 0 });
+          // Someone who left or pressed Stop meanwhile was told the message didn't go, so it doesn't.
+          if (!open) return;
           step = await begin(request, body);
         }
         send({ type: "start", step: step.stepId, model: step.model.label });

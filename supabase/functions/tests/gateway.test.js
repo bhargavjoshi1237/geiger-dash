@@ -96,27 +96,27 @@ test("tool calls work the same for an OpenAI-compatible model, with its reasonin
   await t.open();
   const first = await t.step({ kind: "message", text: "When is it?" });
   assertEquals(first.last.stop, "tool_use");
-  assertEquals(first.last.calls, [{ id: "call_1", name: "read_event", input: { part: "date" } }]);
+  const [{ id, ...call }] = first.last.calls;
+  assertEquals(call, { name: "read_event", input: { part: "date" } });
   // 600 new at $0.30, 400 cached at $0.006, 200 out at $1.20 per million, doubled.
   assertAlmostEquals(first.last.charged, 0.0845, 1e-4);
-  const second = await t.step({ kind: "results", results: [{ id: "call_1", content: "5 May" }] });
+  const second = await t.step({ kind: "results", results: [{ id, content: "5 May" }] });
   assertEquals(second.text, "It is on 5 May.");
   const { messages, tools } = t.fake.requests[1].body;
   assertEquals(messages.map((m) => m.role), ["system", "user", "assistant", "tool"]);
   assertEquals(messages[2].reasoning_content, "I should look.");
-  assertEquals(messages[3], { role: "tool", tool_call_id: "call_1", content: "5 May" });
+  assertEquals(messages[3], { role: "tool", tool_call_id: id, content: "5 May" });
   assertEquals(tools[0].function.name, "read_event");
   await t.close();
 });
 
-test("a call id used before gets one of its own, and goes back with its result", async () => {
+test("every call gets an id of its own, and goes back with its result", async () => {
   const again = { id: "call_0", name: "read_event", input: { part: "date" } };
   const t = await setup({ model: "deepseek-flash", script: [chatTurn({ tool: again }), chatTurn({ tool: again }), chatTurn({ text: "Done." })] });
   await t.open();
   const first = (await t.step({ kind: "message", text: "Go" })).last.calls[0].id;
   const second = (await t.step({ kind: "results", results: [{ id: first, content: "one" }] })).last.calls[0].id;
-  assertEquals(first, "call_0");
-  assert(second.startsWith("call_") && second !== first);
+  assert(first !== "call_0" && second !== "call_0" && second !== first);
   assertEquals((await t.step({ kind: "results", results: [{ id: second, content: "two" }] })).text, "Done.");
   const { messages } = t.fake.requests[2].body;
   assertEquals(messages.filter((m) => m.role === "tool").map((m) => [m.tool_call_id, m.content]), [[first, "one"], [second, "two"]]);
@@ -631,6 +631,36 @@ test("a summary that fails is free, and the message can go again", async () => {
   assertEquals([failed.last.type, failed.last.code], ["error", "unavailable"]);
   assertEquals([(await t.credits()).left, (await t.messages()).length, await t.reserved()], [before, 4, 0]);
   assertEquals((await t.step({ kind: "message", text })).text, "Three.");
+  await t.close();
+});
+
+test("a message isn't sent when the person leaves while the chat is summed up", async () => {
+  const t = await nearlyFull();
+  await closeAfter(t, { kind: "message", text: "Third ".repeat(100) }, "compacting");
+  await t.settled();
+  assertEquals([t.fake.requests.length, (await t.messages()).length, await t.reserved()], [3, 4, 0]);
+  await t.close();
+});
+
+test("a chat without a saved name goes by its first message, without files, notes or quotes", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  const names = async () => [(await t.open("one", { session_id: sessionId })).title, (await t.rpc("ai_list_sessions", { p: mine }))[0].title];
+  await t.step({ kind: "message", text: `<quote>\nVIP is $80.\n</quote>\n\nMake it cheaper\n\n<attached name="a.pdf">\n${"Doors 7pm ".repeat(100)}\n</attached>` });
+  assertEquals(await names(), ["Make it cheaper", "Make it cheaper"]);
+  // A later message never becomes the name.
+  await t.step({ kind: "message", text: "Thanks", title: "Thanks" });
+  assertEquals(await names(), ["Make it cheaper", "Make it cheaper"]);
+  await t.close();
+});
+
+test("an empty chat left open for days still works, and other empty ones are cleared away", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  await t.open("two");
+  await t.db.exec("update ai.sessions set updated_at = now() - interval '3 days'");
+  assertEquals((await t.open("one", { session_id: sessionId })).sessionId, sessionId);
+  assertEquals((await t.row("select count(*)::integer as n from ai.sessions")).n, 1);
   await t.close();
 });
 
