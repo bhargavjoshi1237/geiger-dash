@@ -25,17 +25,20 @@ export async function database() {
   // The real membership rule, from the migration that owns it.
   const [isOrgMember] = (await migration("20261223080230_org_admins_transfer_leave_delete")).match(/create or replace function public\.is_org_member[\s\S]*?\$\$;/);
   await db.exec(isOrgMember);
-  const file = await migration("20261230100000_ai_credits");
-  const [up, down] = file.split("-- @up")[1].split("-- @down");
-  await db.exec(up);
-  await db.exec(up);
+  const downs = [];
+  for (const name of ["20261230100000_ai_credits", "20261230150000_ai_conversations"]) {
+    const [up, down] = (await migration(name)).split("-- @up")[1].split("-- @down");
+    await db.exec(up);
+    await db.exec(up);
+    downs.unshift(down);
+  }
   // Pretend providers run on http://localhost.
   await db.exec("alter table ai.models drop constraint models_base_url_https");
   await db.query("insert into public.organizations (id, owner, created_by) values ($1, $2, $2)", [ORG, OWNER]);
   await db.query("insert into public.organization_project values ($1, $2)", [PROJECT, ORG]);
   const row = async (sql, values) => (await db.query(sql, values)).rows[0];
   return {
-    db, down, row,
+    db, down: downs.join("\n"), row,
     rpc: async (name, args) => {
       const keys = Object.keys(args);
       const values = keys.map((key) => (args[key] && typeof args[key] === "object" ? JSON.stringify(args[key]) : args[key]));
@@ -102,6 +105,16 @@ export function claudeTurn({ text = "", tool, usage = { input_tokens: 1000, outp
   }
   events.push({ type: "message_delta", delta: { stop_reason: stop ?? (tool ? "tool_use" : "end_turn"), stop_sequence: null }, usage: { ...usage, output_tokens: output } }, { type: "message_stop" });
   return { lines: sse(cut ? events.slice(0, cut) : events, true), pause, cut };
+}
+
+// The answer to a request for a summary: one whole block, with its cost only in `iterations`.
+export function summaryTurn({ text = "They run a gala.", stop = "compaction", read = 90000, output = 1000 } = {}) {
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const events = [{ type: "message_start", message: { id: "msg_2", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, stop_sequence: null, usage } }];
+  if (stop === "compaction") events.push({ type: "content_block_start", index: 0, content_block: { type: "compaction", content: text, signature: "signed" } }, { type: "content_block_stop", index: 0 });
+  const iterations = [{ type: "compaction", input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: 0, output_tokens: output }];
+  events.push({ type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { ...usage, iterations } }, { type: "message_stop" });
+  return { lines: sse(events, true) };
 }
 
 export function chatTurn({ reasoning = "", text = "", tool, usage = { prompt_tokens: 1000, prompt_cache_hit_tokens: 400, prompt_cache_miss_tokens: 600, completion_tokens: 200 } }) {

@@ -15,6 +15,10 @@ const usageOf = (usage) => {
 export function toChatMessages(instructions, messages) {
   const chat = [{ role: "system", content: instructions }];
   for (const { role, content } of messages) {
+    if (content[0]?.type === "compaction") {
+      chat.push({ role: "user", content: `Summary of this chat so far:\n${content[0].content}` });
+      continue;
+    }
     if (role === "assistant") {
       const text = content.filter((block) => block.type === "text").map((block) => block.text).join("");
       const calls = content.filter((block) => block.type === "tool_use").map((block) => ({
@@ -123,6 +127,16 @@ export async function* streamOpenAI({ model, apiKey, instructions, tools, messag
     ...calls.filter(Boolean).map((call) => ({ type: "tool_use", id: call.id, name: call.name, input: parseInput(call.input) })),
   ];
   yield { type: "end", content, stop: calls.length && finish === "stop" ? "tool_use" : STOPS[finish] ?? finish, usage };
+}
+
+const SUM_UP = "Sum up this chat so it can go on from your summary alone. Keep every fact and decision about the event, what was changed, what is still open, and what the person asked for last. Write only the summary, without calling a tool.";
+
+export async function compactOpenAI({ model, apiKey, instructions, tools, messages, maxTokens, signal }) {
+  let end;
+  const asked = [...messages, { role: "user", content: [{ type: "text", text: SUM_UP }] }];
+  for await (const event of streamOpenAI({ model, apiKey, instructions, tools, messages: asked, maxTokens, signal })) end = event;
+  const text = end.content.filter((block) => block.type === "text").map((block) => block.text).join("").trim();
+  return { content: end.stop === "end_turn" && text ? [{ type: "compaction", content: text }] : null, stop: end.stop, usage: end.usage };
 }
 
 // Broken JSON is kept as it came, so the tool can answer with an error the model understands.

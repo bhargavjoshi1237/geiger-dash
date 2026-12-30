@@ -1,10 +1,10 @@
 import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createGateway } from "../ai-gateway/gateway.js";
 import { refusal } from "../ai-gateway/http.js";
-import { readAnthropic, streamAnthropic } from "../ai-gateway/providers/anthropic.js";
-import { readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
+import { compactAnthropic, readAnthropic, streamAnthropic } from "../ai-gateway/providers/anthropic.js";
+import { compactOpenAI, readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
 import { supabaseApi } from "../ai-gateway/supabase_api.js";
-import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, planClock, PROJECT, provider } from "./world.js";
+import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, planClock, PROJECT, provider, summaryTurn } from "./world.js";
 
 const KEYS = { AI_KEY_ANTHROPIC: "key-a", AI_KEY_DEEPSEEK: "key-d", OTHER_SECRET: "never" };
 const env = { get: (name) => KEYS[name], names: () => Object.keys(KEYS) };
@@ -33,7 +33,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
       fileUrl: async (path) => { signed.push(path); return `https://files.test/${path}`; },
       removeFile: async (path) => { removed.push(path); },
     },
-    providers: { anthropic: { stream: streamAnthropic, read: readAnthropic }, openai: { stream: streamOpenAI, read: readOpenAI } },
+    providers: { anthropic: { stream: streamAnthropic, compact: compactAnthropic, read: readAnthropic }, openai: { stream: streamOpenAI, compact: compactOpenAI, read: readOpenAI } },
     keepAlive: (promise) => waiting.push(promise),
   });
   const open = async (token = "session", more = {}) => world.rpc("ai_open_session", { p: {
@@ -73,7 +73,7 @@ test("a Claude step streams, saves the reply untouched and charges twice our cos
   assertEquals(answer.content[0], { type: "thinking", thinking: "", signature: "sig" });
   const sent = t.fake.requests[0];
   assertEquals([sent.path, sent.key, sent.body.model, sent.body.system[0].text], ["/v1/messages", "Bearer key-a", "claude-haiku-5-5", "Help build the event."]);
-  assertEquals(sent.body.fallbacks, undefined);
+  assertEquals([sent.body.fallbacks, sent.body.messages, sent.body.thinking], [undefined, [{ role: "user", content: [{ type: "text", text: "Hi" }] }], undefined]);
   await t.close();
 });
 
@@ -455,7 +455,9 @@ test("forty steps is the most for one message, and a full conversation says so",
   await t.step({ kind: "message", text: "Go" });
   await t.db.exec("update ai.sessions set message_steps = 40");
   assertEquals((await t.step({ kind: "results", results: [] })).error, "too_many_steps");
+  // Summing up older messages can't help when what is new doesn't fit by itself.
   await t.db.exec("update ai.sessions set message_steps = 1, prompt_tokens = 94900");
+  await t.db.query("insert into ai.messages values ((select id from ai.sessions), 3, 'user', $1)", [JSON.stringify([{ type: "text", text: "x".repeat(290000) }])]);
   assertEquals((await t.step({ kind: "message", text: "More" })).error, "conversation_full");
   await t.close();
 });
@@ -524,7 +526,185 @@ test("reopening brings the conversation back without its reasoning", async () =>
   assertEquals(again.messages.map((m) => m.content.map((b) => b.type)), [["text"], ["text"]]);
   assertEquals((await t.step({ kind: "message", text: "Hi" })).error, "session_invalid");
   assertEquals((await t.step({ kind: "message", text: "Hi again" }, { session: "renewed" })).text, "Hello there.");
-  assert((await t.open("other", { resume: true, version: "2" })).sessionId !== first.sessionId);
+  assertEquals(again.messages.map((m) => m.position), [1, 2]);
+  assert((await t.open("other")).sessionId !== first.sessionId);
+  await t.close();
+});
+
+test("an older chat goes on with the new instructions, and leaves out reasoning from before them", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  await t.step({ kind: "message", text: "Hi" });
+  await t.open("later", { session_id: sessionId, version: "2", instructions: "New ones." });
+  await t.step({ kind: "message", text: "Go on" }, { session: "later" });
+  await t.step({ kind: "message", text: "And on" }, { session: "later" });
+  const { system, messages } = t.fake.requests[2].body;
+  assertEquals(system[0].text, "New ones.");
+  assertEquals(messages.map((m) => m.content.map((b) => b.type)), [["text"], ["text"], ["text"], ["thinking", "text"], ["text"]]);
+  await t.close();
+});
+
+test("new instructions wait until open tool calls are answered", async () => {
+  const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} } }), claudeTurn({ text: "Fine." })] });
+  const { sessionId } = await t.open();
+  await t.step({ kind: "message", text: "Hi" });
+  await t.open("later", { session_id: sessionId, version: "2", instructions: "New ones." });
+  await t.step({ kind: "results", results: [{ id: "call_1", content: "ok" }] }, { session: "later" });
+  assertEquals([t.fake.requests[1].body.system[0].text, t.fake.requests[1].body.messages[1].content[0].type], ["Help build the event.", "thinking"]);
+  assertEquals((await t.row("select version from ai.sessions")).version, "1");
+  await t.close();
+});
+
+// Two answered messages, and a chat that is nearly full.
+async function nearlyFull(more = {}) {
+  const t = await setup({ script: [claudeTurn({ text: "One." }), claudeTurn({ text: "Two.", usage: { input_tokens: 94000, output_tokens: 1 }, output: 900 }), summaryTurn(), claudeTurn({ text: "Three.", usage: { input_tokens: 3000, output_tokens: 1 }, output: 100 })], ...more });
+  const { sessionId } = await t.open();
+  await t.step({ kind: "message", text: "First", title: "Summer gala" });
+  const full = await t.step({ kind: "message", text: "Second" });
+  return { ...t, sessionId, full };
+}
+
+test("a chat that is nearly full is summed up by itself, and the message still goes out", async () => {
+  const t = await nearlyFull();
+  assertEquals(t.full.last.context, { used: 94900, limit: 95000 });
+  const reply = await t.step({ kind: "message", text: "Third, which needs more room than is left. ".repeat(20) });
+  assertEquals(reply.events.filter((e) => e.type !== "text").map((e) => e.type), ["compacting", "compacted", "start", "thinking", "done"]);
+  assertEquals(reply.text, "Three.");
+
+  // The summary is asked for with exactly what the last request sent, so it comes from the cache.
+  const [, last, asked, next] = t.fake.requests.map((r) => r.body);
+  assertEquals([asked.messages, asked.system, asked.tools, asked.output_config], [last.messages, last.system, last.tools, last.output_config]);
+  assertEquals([asked.compaction, last.compaction, next.compaction], [{ type: "summarize" }, undefined, undefined]);
+  // Afterwards the summary comes first, untouched, then the reply after it with its reasoning.
+  assertEquals(next.messages.map((m) => [m.role, m.content[0].type]), [["assistant", "compaction"], ["assistant", "thinking"], ["user", "text"]]);
+  assertEquals(next.messages[0].content[0], { type: "compaction", content: "They run a gala.", signature: "signed" });
+  assertEquals(next.thinking.block_binding, { prefix_mismatch_behavior: "drop_block" });
+
+  // 90,000 cached at $0.01 and 1,000 out at $0.50 per million, doubled.
+  assertAlmostEquals(reply.events[1].charged, 0.28, 1e-6);
+  assert(reply.events[1].context.used < 5000);
+  assertEquals(reply.last.context, { used: 3100, limit: 95000 });
+  // Everything said is still there for the person.
+  const again = await t.open("later", { session_id: t.sessionId });
+  assertEquals([again.messages.length, again.summaries, again.title], [6, [3], "Summer gala"]);
+  await t.close();
+});
+
+test("no request goes over the limit, whatever is added", async () => {
+  const t = await nearlyFull();
+  await t.step({ kind: "message", text: "x".repeat(20000) });
+  const sizes = t.fake.requests.map((r) => JSON.stringify(r.body.messages).length / 3);
+  assert(sizes.at(-1) < 10000);
+  const { rows } = await t.db.query("select max_prompt_tokens as most from ai.models where provider = 'anthropic'");
+  assert(rows.length === 3 && rows.every((row) => row.most <= 95000));
+  await t.close();
+});
+
+test("Claude is asked to cache after the instructions and after the last message, for five minutes", async () => {
+  const bodies = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response(claudeTurn({ text: "Hi." }).lines.join(""), { headers: { "content-type": "text/event-stream" } });
+  };
+  try {
+    const model = { base_url: "https://api.anthropic.com", model: "claude-haiku-5-5", options: { effort: "medium" } };
+    const chat = { model, apiKey: "k", instructions: "Help.", tools: TOOLS, messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }], maxTokens: 10 };
+    for await (const _ of streamAnthropic(chat));
+    await compactAnthropic(chat);
+  } finally {
+    globalThis.fetch = real;
+  }
+  const mark = { type: "ephemeral" };
+  assertEquals([bodies[0].cache_control, bodies[0].system[0].cache_control, bodies[0].tools[0].cache_control], [mark, mark, undefined]);
+  // Nothing before the end of the messages differs between a reply and a summary, or the cache would miss.
+  const { compaction, stream: _a, ...summary } = bodies[1];
+  const { stream: _b, ...reply } = bodies[0];
+  assertEquals([compaction, summary], [{ type: "summarize" }, reply]);
+});
+
+test("a summary that fails is free, and the message can go again", async () => {
+  const t = await nearlyFull({ script: [claudeTurn({ text: "One." }), claudeTurn({ text: "Two.", usage: { input_tokens: 94000, output_tokens: 1 }, output: 900 }), summaryTurn({ stop: "max_tokens" }), summaryTurn(), claudeTurn({ text: "Three." })] });
+  const before = (await t.credits()).left;
+  const text = "Third ".repeat(100);
+  const failed = await t.step({ kind: "message", text });
+  assertEquals([failed.last.type, failed.last.code], ["error", "unavailable"]);
+  assertEquals([(await t.credits()).left, (await t.messages()).length, await t.reserved()], [before, 4, 0]);
+  assertEquals((await t.step({ kind: "message", text })).text, "Three.");
+  await t.close();
+});
+
+test("a person can sum up a chat themselves", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "One." }), summaryTurn()] });
+  await t.open();
+  assertEquals((await t.step({ kind: "compact" })).error, "nothing_to_compact");
+  await t.step({ kind: "message", text: "Hi" });
+  const reply = await t.step({ kind: "compact" });
+  assertEquals(reply.events.map((e) => e.type), ["compacting", "compacted", "done"]);
+  assertEquals((await t.step({ kind: "compact" })).error, "nothing_to_compact");
+  await t.close();
+});
+
+test("an OpenAI-compatible model sums up in words", async () => {
+  const t = await setup({ model: "deepseek-flash", script: [chatTurn({ text: "One." }), chatTurn({ text: "A gala in May." }), chatTurn({ text: "Two." })] });
+  await t.open();
+  await t.step({ kind: "message", text: "Hi" });
+  await t.step({ kind: "compact" });
+  await t.step({ kind: "message", text: "Go on" });
+  assertEquals(t.fake.requests[2].body.messages.map((m) => [m.role, m.content]), [
+    ["system", "Help build the event."], ["user", "Summary of this chat so far:\nA gala in May."], ["assistant", "One."], ["user", "Go on"],
+  ]);
+  await t.close();
+});
+
+const mine = { user_id: OWNER, product: "events", subject_id: "event-1", project_id: PROJECT };
+
+test("chats are listed, renamed, pinned, rated, copied and deleted by their own person only", async () => {
+  const t = await setup();
+  const manage = (session_id, action, more = {}) => t.rpc("ai_manage_session", { p: { ...mine, session_id, action, ...more } });
+  const list = () => t.rpc("ai_list_sessions", { p: mine });
+  const { sessionId } = await t.open();
+  assertEquals(await list(), []);
+  await t.step({ kind: "message", text: "Hi", title: "Hi" });
+  await t.step({ kind: "message", text: "More", title: "Not used" });
+  const second = await t.open("two");
+  await t.step({ kind: "message", text: "Another chat" }, { session: "two" });
+  assertEquals((await list()).map((c) => [c.title, c.messages, c.model]), [["Another chat", 1, "Claude Haiku 5.5"], ["Hi", 2, "Claude Haiku 5.5"]]);
+
+  await manage(sessionId, "pin", { pinned: true });
+  await manage(sessionId, "rename", { title: "  Summer gala  " });
+  assertEquals((await manage(sessionId, "rename", { title: " " })).error, "bad_request");
+  assertEquals((await list())[0].title, "Summer gala");
+
+  assertEquals(await manage(sessionId, "rate", { position: 2, rating: -1 }), { ok: true });
+  assertEquals((await manage(sessionId, "rate", { position: 1, rating: 1 })).error, "not_found");
+  assertEquals((await t.open("one", { session_id: sessionId })).messages.map((m) => m.rating), [null, -1, null, null]);
+  await manage(sessionId, "rate", { position: 2, rating: 0 });
+
+  // A copy up to an earlier reply goes on from there, and the first chat keeps the rest.
+  const copy = await manage(sessionId, "copy", { position: 3, title: "Summer gala (copy)" });
+  const opened = await t.open("copy", { session_id: copy.sessionId });
+  assertEquals([opened.title, opened.messages.length], ["Summer gala (copy)", 2]);
+  await t.step({ kind: "message", text: "Go" }, { session: "copy" });
+  assertEquals(t.fake.requests.at(-1).body.messages.length, 3);
+
+  assertEquals(await manage(second.sessionId, "delete"), { ok: true });
+  assertEquals((await t.steps()).length, 4);
+  assertEquals((await list()).map((c) => c.title).sort(), ["Summer gala", "Summer gala (copy)"]);
+  for (const other of [{ user_id: OUTSIDER }, { subject_id: "event-2" }, { product: "forms" }]) {
+    assertEquals((await manage(sessionId, "delete", other)).error, "not_found");
+    assertEquals((await t.open("x", { session_id: sessionId, ...other })).error, other.user_id ? "not_allowed" : "not_found");
+  }
+  await t.close();
+});
+
+test("a copy never waits for work the first chat did, and a busy chat can't be deleted", async () => {
+  const t = await setup({ script: [claudeTurn({ tool: { id: "call_1", name: "read_event", input: {} } })] });
+  const { sessionId } = await t.open();
+  await t.step({ kind: "message", text: "Go" });
+  assertEquals((await t.rpc("ai_manage_session", { p: { ...mine, session_id: sessionId, action: "copy" } })).error, "nothing_to_copy");
+  await t.db.exec("update ai.steps set status = 'running'");
+  assertEquals((await t.rpc("ai_manage_session", { p: { ...mine, session_id: sessionId, action: "delete" } })).error, "busy");
   await t.close();
 });
 
@@ -619,6 +799,8 @@ test("a returned pack gives back what is left of it, once, and leaves other cred
   const left = async () => (await t.credits()).left;
   await add("cs_1");
   await add("cs_2");
+  // Both can land in the same millisecond, and the older pack is used first.
+  await t.db.exec("update ai.grants set created_at = created_at - interval '1 day' where payment_ref = 'cs_1'");
   assertEquals([await giveBack(0.25), await giveBack(0.25), await left()], [250, 250, 2000]);
   assertEquals([await giveBack(1), await giveBack(1), await left()], [1000, 1000, 1250]);
   assertEquals([await giveBack(0), await giveBack(0), await left()], [0, 0, 2250]);
@@ -671,7 +853,7 @@ test("a step nobody finished stops lowering the balance by itself", async () => 
 test("browser roles can only read their own balance", async () => {
   const t = await setup();
   const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
-  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_add_topup(uuid,numeric,text,uuid)", "public.ai_return_topup(text,numeric)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
+  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_list_sessions(jsonb)", "public.ai_manage_session(jsonb)", "ai.thread(uuid,integer)", "public.ai_add_topup(uuid,numeric,text,uuid)", "public.ai_return_topup(text,numeric)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
     assertEquals([await can("anon", name), await can("authenticated", name)], [false, false], name);
     if (name.startsWith("public.")) assertEquals(await can("service_role", name), true, name);
   }

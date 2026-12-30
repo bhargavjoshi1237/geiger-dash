@@ -4,7 +4,7 @@ The one place that calls an AI provider for the whole suite. It checks who is as
 
 ## Set up
 
-1. Add the credits tables: `npm run db:push` (migration `20261230100000_ai_credits`).
+1. Add the tables: `npm run db:push` (migrations `20261230100000_ai_credits` and `20261230150000_ai_conversations`).
 2. Add at least one key: `supabase secrets set AI_KEY_ANTHROPIC=...` or `AI_KEY_DEEPSEEK=...`. A model is offered as soon as its key is there.
 3. Deploy: `supabase link` once, then `npm run functions:deploy`.
 
@@ -25,21 +25,36 @@ POST /functions/v1/ai-gateway
 Authorization: Bearer <the person's sign-in token>
 x-ai-session: <the session token>
 
-{ "request_id": "<uuid>", "kind": "message", "text": "..." }
+{ "request_id": "<uuid>", "kind": "message", "text": "...", "title": "<name for a new chat>" }
 { "request_id": "<uuid>", "kind": "results", "results": [{ "id": "...", "content": "...", "is_error": false }], "confirm": false }
 { "request_id": "<uuid>", "kind": "continue" }
+{ "request_id": "<uuid>", "kind": "compact" }
 { "request_id": "<uuid>", "kind": "read", "file": { "path": "<session id>/<file>", "type": "application/pdf" } }
 ```
 
-The answer is an event stream of `start`, `thinking`, `text`, `tool_start`, `read`, then `done` or `error`. `done` carries the tool calls to run, what the step cost and the balance. Run tools only when `stop` is `tool_use`.
+The answer is an event stream of `start`, `thinking`, `text`, `tool_start`, `read`, then `done` or `error`. Text is sent on as the provider writes it. `done` carries the tool calls to run, what the step cost, the balance, where the reply is saved (`position`) and how full the chat is (`context`). Run tools only when `stop` is `tool_use`.
 
-After an `error`, nothing was charged and the message is already saved, so send `continue`.
+After an `error` that follows `start`, nothing was charged and the message is already saved, so send `continue`. After an `error` without a `start`, the message was not saved, so send the same step again.
 
 When the page stops or closes, nothing more is sent to it, but the gateway keeps reading the provider for up to 3 more seconds. A reply that finishes in that time is saved and charged in full. After that the reply is cut, as it is at once when the time limit is reached: its words are saved, half-made changes are dropped, and the charge is the tokens the provider had counted, or an estimate if it only counts at the end, plus the words written. A step sent during those seconds is refused as `busy`, so send it again a moment later.
 
 A `done` with `stop: "stopped"` means the reply was cut, by the time limit, by the provider failing partway through, or because it couldn't be saved. It never has calls to run, and `charged` says what it cost. Send `continue`; if that is refused with `nothing_to_continue`, the words were saved, so send a message instead.
 
 `confirm_spend` means the request passed 25 credits: ask the person, then send the same step with `confirm: true`.
+
+## Chats and their size
+
+A person can have many chats about one thing. `ai_open_session` opens the one named by `session_id`, the latest with `resume`, or a new one. `ai_list_sessions` lists them, and `ai_manage_session` renames, pins, rates, copies and deletes. Chats nobody used for 90 days are deleted, unless they are pinned.
+
+No Claude request goes over `ai.models.max_prompt_tokens`, which is 95,000: past 100,000 the small model costs five times as much. When the next step wouldn't fit, the stream starts with `compacting`, then `compacted` with the cost, and the step follows in the same stream. `kind: "compact"` does it on request.
+
+The summary covers exactly the messages of the last answered request, so that request is still in the provider's cache and the reply after it keeps its reasoning. The messages stay saved; only what is sent gets shorter.
+
+## Caching
+
+Every Claude request has two cache marks, both for five minutes: after the instructions, which are the same for everyone, and after the last message, which moves along with the chat. To keep hits high, never put a date, a name or anything else that changes in the instructions or tools, and never edit a saved message. An app that changes its instructions passes a new `version`: the chat takes them over the next time it is opened, when its cache has usually run out anyway.
+
+`ai.steps` has what each step read from and wrote to the cache.
 
 ## Test
 

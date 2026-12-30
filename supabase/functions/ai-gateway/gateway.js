@@ -4,7 +4,7 @@ import { CORS, errorBody, GatewayError, json, refusal } from "./http.js";
 
 const KEEP_ALIVE_MS = 15000;
 const MAX_BODY_BYTES = 1_000_000;
-const KINDS = new Set(["message", "results", "continue", "read"]);
+const KINDS = new Set(["message", "results", "continue", "read", "compact"]);
 const FILE_KINDS = { "application/pdf": "pdf", "image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "image" };
 // A ceiling for what a file adds to the prompt; only what was used is charged.
 const FILE_TOKENS = { image: 6000, pdf: 60000 };
@@ -71,6 +71,9 @@ function isOwnFile(sessionId, path) {
   return folder === sessionId && !rest.length && FILE_NAME.test(name ?? "") && !name.includes("..");
 }
 
+// What the page learns about a settled step: its cost, the balance, where the reply is saved and how full the chat is.
+const told = ({ charged, credits, position, context }) => ({ charged, credits, position, context });
+
 export function createGateway({ api, env, providers, stepSeconds = 140, graceSeconds = 3, keepAlive = (promise) => promise }) {
   const keyNames = () => env.names().filter((name) => name.startsWith("AI_KEY_") && env.get(name));
 
@@ -82,6 +85,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     const fileKind = body.kind === "read" ? FILE_KINDS[body.file?.type] : null;
     if (body.kind === "read" && (!fileKind || typeof body.file.path !== "string")) throw refusal("bad_request");
     const step = await api.rpc("ai_begin_step", { p: {
+      can_compact: true, title: typeof body.title === "string" ? storable(body.title).slice(0, 200) : "",
       token_hash: await hash(session), user_id: userId, request_id: body.request_id, kind: body.kind, keys: keyNames(),
       text: typeof body.text === "string" ? storable(body.text) : "", results: Array.isArray(body.results) ? storable(body.results) : [], confirm: body.confirm === true,
       ...(fileKind ? { file_kind: fileKind, prompt_tokens: FILE_TOKENS[fileKind] } : {}),
@@ -157,16 +161,39 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
           tokens: tokensSoFar(tokens, produced, [step.instructions, step.tools, step.messages]),
         }
         : { status: "failed", error: "stopped before a reply" });
-      return send({ type: "done", stop: "stopped", calls: [], charged: result.charged, credits: result.credits });
+      return send({ type: "done", stop: "stopped", calls: [], ...told(result) });
     }
 
     const declined = end.stop === "refusal";
     const content = declined ? [{ type: "text", text: words.trim() || "I can't help with that request." }] : storable(end.content);
     const result = await settle(step, { status: "done", content, tokens: end.usage });
     // Nothing runs from a reply the server doesn't have; the page can ask for it again.
-    if (!result.saved) return send({ type: "done", stop: "stopped", calls: [], charged: result.charged, credits: result.credits });
+    if (!result.saved) return send({ type: "done", stop: "stopped", calls: [], ...told(result) });
     const calls = declined ? [] : content.filter((block) => block.type === "tool_use").map(({ id, name, input }) => ({ id, name, input }));
-    return send({ type: "done", stop: end.stop, calls, charged: result.charged, credits: result.credits });
+    return send({ type: "done", stop: end.stop, calls, ...told(result) });
+  }
+
+  // Swaps the older messages for a summary of them. Everything stays saved; only what is sent gets shorter.
+  async function compact(step, send, signal) {
+    let answer;
+    try {
+      answer = await providers[step.model.provider].compact({
+        model: step.model, apiKey: env.get(step.model.key_name), instructions: step.instructions,
+        tools: step.tools, messages: step.messages, maxTokens: step.maxTokens, signal,
+      });
+    } catch (error) {
+      if (!signal.aborted) log("compact", step, env.get(step.model.key_name), error);
+      await finish(step, { status: "failed", error: signal.aborted ? "stopped" : reason(error) });
+      throw explain(error);
+    }
+    // Without a summary the chat stays as it was, and nobody pays for the try.
+    if (!answer.content) {
+      await finish(step, { status: "failed", error: `compact ${answer.stop}`, tokens: answer.usage });
+      throw refusal("unavailable");
+    }
+    const result = await finish(step, { status: "done", content: storable(answer.content), tokens: answer.usage, until: step.until });
+    send({ type: "compacted", charged: result.charged, credits: result.credits, context: result.context });
+    return result;
   }
 
   async function read(step, file, send, signal) {
@@ -202,7 +229,8 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     }
   }
 
-  function stream(step, body) {
+  // `first` is null when the chat has to be summed up before the step fits.
+  function stream(first, request, body) {
     const stop = new AbortController();
     const encoder = new TextEncoder();
     let open = true;
@@ -222,6 +250,13 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
       const limit = setTimeout(() => stop.abort(), stepSeconds * 1000);
       const alive = setInterval(() => write(": waiting\n\n"), KEEP_ALIVE_MS);
       try {
+        let step = first;
+        if (!step || body.kind === "compact") {
+          send({ type: "compacting" });
+          const done = await compact(step ?? await begin(request, { kind: "compact", request_id: crypto.randomUUID() }), send, stop.signal);
+          if (step) return send({ type: "done", stop: "end_turn", calls: [], ...told(done), charged: 0 });
+          step = await begin(request, body);
+        }
         send({ type: "start", step: step.stepId, model: step.model.label });
         await (body.kind === "read" ? read(step, body.file, send, stop.signal) : chat(step, send, stop.signal));
       } catch (error) {
@@ -259,7 +294,11 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
       if (request.method === "GET") return json({ ok: true, ...((await api.isService(request.headers.get("apikey"))) ? { keys: keyNames() } : {}) });
       if (request.method !== "POST") throw refusal("bad_request");
       const body = await readBody(request);
-      return stream(await begin(request, body), body);
+      const step = await begin(request, body).catch((error) => {
+        if (error.code === "compact_first") return null;
+        throw error;
+      });
+      return stream(step, request, body);
     } catch (error) {
       if (!(error instanceof GatewayError)) console.error("[ai-gateway]", error);
       return json(errorBody(error), error instanceof GatewayError ? error.status : 503);

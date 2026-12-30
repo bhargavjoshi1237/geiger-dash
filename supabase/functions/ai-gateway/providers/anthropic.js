@@ -10,21 +10,34 @@ const usageOf = (usage) => ({
   output: count(usage?.output_tokens),
 });
 
-export async function* streamAnthropic({ model, apiKey, instructions, tools, messages, maxTokens, signal }) {
-  const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+const SUMMARIES = "compact-2026-09-04";
+
+// Everything a chat's requests share. The order is fixed (tools, instructions, messages), so each request finds the one before it in the cache.
+// Two cache marks, both for five minutes: one after the instructions, which every chat shares, and one that moves along with the last message.
+function chatRequest({ model, instructions, tools, messages, maxTokens }) {
   const official = model.base_url === "https://api.anthropic.com";
-  const options = model.options ?? {};
-  const stream = client.beta.messages.stream({
+  const { effort, fallbacks } = model.options ?? {};
+  const summed = messages[0]?.content?.[0]?.type === "compaction";
+  const betas = [...(summed ? [SUMMARIES, "thinking-binding-controls-2026-08-01"] : []), ...(fallbacks ? ["server-side-fallback-2026-07-01"] : [])];
+  return {
     model: model.model,
     max_tokens: maxTokens,
     system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
     messages,
     ...(official ? { cache_control: { type: "ephemeral" } } : {}),
     ...(tools.length ? { tools: tools.map((tool) => ({ ...tool, ...(official ? { eager_input_streaming: true } : {}) })) } : {}),
-    ...(options.effort ? { output_config: { effort: options.effort } } : {}),
+    ...(effort ? { output_config: { effort } } : {}),
+    // Reasoning kept from before a summary is dropped if it no longer fits, so the chat never gets stuck on it.
+    ...(summed ? { thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } } : {}),
     // Another Claude model answers if a safety check wrongly declines; Haiku has no such fallback.
-    ...(options.fallbacks ? { fallbacks: "default", betas: ["server-side-fallback-2026-07-01"] } : {}),
-  }, { signal });
+    ...(fallbacks ? { fallbacks: "default" } : {}),
+    ...(betas.length ? { betas } : {}),
+  };
+}
+
+export async function* streamAnthropic({ model, apiKey, signal, ...chat }) {
+  const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+  const stream = client.beta.messages.stream(chatRequest({ model, ...chat }), { signal });
 
   let usage = usageOf();
   for await (const event of stream) {
@@ -43,6 +56,19 @@ export async function* streamAnthropic({ model, apiKey, instructions, tools, mes
   const message = await stream.finalMessage();
   // Kept exactly as it came: reasoning blocks are only valid in an unedited conversation.
   yield { type: "end", content: message.content, stop: message.stop_reason, usage: usageOf(message.usage) };
+}
+
+// The same request as the last one, asking for a summary instead of a reply, so nearly all of it comes from the cache.
+export async function compactAnthropic({ model, apiKey, signal, ...chat }) {
+  const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+  const { fallbacks: _none, betas = [], ...request } = chatRequest({ model, ...chat });
+  const stream = client.beta.messages.stream({
+    ...request, compaction: { type: "summarize" }, betas: [...new Set([SUMMARIES, ...betas.filter((beta) => !beta.startsWith("server-side-fallback"))])],
+  }, { signal });
+  const message = await stream.finalMessage();
+  // The cost of a summary is only in `iterations`; the usual counts stay at zero.
+  const usage = (message.usage.iterations ?? [message.usage]).map(usageOf).reduce((sum, part) => Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + part[key]])));
+  return { content: message.stop_reason === "compaction" ? message.content : null, stop: message.stop_reason, usage };
 }
 
 // One file in, plain text out. The file travels as a link, so the function never holds it in memory.

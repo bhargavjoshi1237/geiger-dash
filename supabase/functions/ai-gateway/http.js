@@ -23,6 +23,9 @@ export const REFUSALS = {
   too_many_steps: [409, "This request took too many steps. Send a message to say what to do next."],
   nothing_to_answer: [409, "There was nothing waiting for that answer."],
   nothing_to_continue: [409, "There is nothing left to continue. Send a message instead."],
+  // Only the gateway hears this one, and answers it by summing up the chat.
+  compact_first: [409, "This chat has to be summed up first."],
+  nothing_to_compact: [409, "There is nothing to sum up yet."],
   conversation_full: [409, "This conversation is full. A new one picks up from the event as it is now."],
   not_configured: [503, "AI isn't set up yet."],
   cannot_read_files: [503, "Reading files isn't set up yet."],
