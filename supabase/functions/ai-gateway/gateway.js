@@ -256,7 +256,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     try {
       // Which keys are set is only told to our own servers.
-      if (request.method === "GET") return json({ ok: true, ...(api.isService(request.headers.get("apikey")) ? { keys: keyNames() } : {}) });
+      if (request.method === "GET") return json({ ok: true, ...((await api.isService(request.headers.get("apikey"))) ? { keys: keyNames() } : {}) });
       if (request.method !== "POST") throw refusal("bad_request");
       const body = await readBody(request);
       return stream(await begin(request, body), body);

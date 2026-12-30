@@ -722,5 +722,25 @@ test("Supabase is asked with the right key for both key formats, and a missing m
   assertEquals([await again(400), await again(404), await again(429), await again(500), await again(503)], [false, false, true, true, true]);
   assertEquals(await code(supabaseApi(old, answer({}, 403)).userId("token")), "signed_out");
   assertEquals(await code(supabaseApi(old, answer({}, 200)).userId("")), "signed_out");
-  assertEquals([supabaseApi(old).isService("eyJservice"), supabaseApi(old).isService("eyJservic"), supabaseApi(old).isService(null), supabaseApi(settings({})).isService("")], [true, false, false, false]);
+});
+
+test("a server is known by what its key may do, whichever form of the key it holds", async () => {
+  const calls = [];
+  const says = (status, body = false) => supabaseApi({ get: (name) => ({ SUPABASE_URL: "https://x.co", SUPABASE_SERVICE_ROLE_KEY: "sb_secret_1" })[name] }, async (url, init) => {
+    calls.push({ url, ...init });
+    return new Response(JSON.stringify(body), { status });
+  });
+
+  // The app holds the older form of the key while Supabase gives the function the newer one.
+  assertEquals(await says(200).isService("eyJservice"), true);
+  assertEquals([calls[0].url, calls[0].headers.apikey, calls[0].headers.Authorization], ["https://x.co/rest/v1/rpc/ai_session_owner", "eyJservice", "Bearer eyJservice"]);
+  assertEquals(await says(200).isService("sb_secret_2"), true);
+  assertEquals([calls[1].headers.apikey, calls[1].headers.Authorization], ["sb_secret_2", undefined]);
+
+  assertEquals([await says(401).isService("eyJanon"), await says(403).isService("eyJanon"), await says(404).isService("eyJservice")], [false, false, false]);
+  calls.length = 0;
+  assertEquals([await says(200).isService(null), await says(200).isService(""), calls.length], [false, false, 0]);
+
+  // Not knowing is an error, so an app never takes it to mean that no key is set.
+  assertEquals(await says(500).isService("eyJservice").catch((error) => error.code), "unavailable");
 });

@@ -3,6 +3,7 @@ import { refusal } from "./http.js";
 
 const TIMEOUT_MS = 15000;
 const BUCKET = "ai-material";
+const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 function named(value) {
   try {
@@ -17,12 +18,15 @@ export function supabaseApi(env, fetcher = fetch) {
   const service = env.get("SUPABASE_SERVICE_ROLE_KEY") ?? named(env.get("SUPABASE_SECRET_KEYS"));
   const publishable = env.get("SUPABASE_ANON_KEY") ?? named(env.get("SUPABASE_PUBLISHABLE_KEYS"));
   // New-style keys aren't tokens, so only the older kind is also sent as one.
-  const auth = service?.startsWith("eyJ") ? { Authorization: `Bearer ${service}` } : {};
+  const keyHeaders = (key) => ({ apikey: key, ...(key?.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "application/json" });
+
+  const callRpc = (name, args, key) =>
+    fetcher(`${url}/rest/v1/rpc/${name}`, { method: "POST", headers: keyHeaders(key), body: JSON.stringify(args), signal: AbortSignal.timeout(TIMEOUT_MS) });
 
   const storage = async (method, path, body) => {
     const response = await fetcher(`${url}/storage/v1/${path}`, {
       method,
-      headers: { apikey: service, ...auth, "Content-Type": "application/json" },
+      headers: keyHeaders(service),
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -31,7 +35,13 @@ export function supabaseApi(env, fetcher = fetch) {
   };
 
   return {
-    isService: (key) => Boolean(service) && sameText(key ?? "", service),
+    // A project's server key comes in more than one form, so this asks for something only a server may call instead of comparing text.
+    async isService(key) {
+      if (!key) return false;
+      const response = await callRpc("ai_session_owner", { p_session: NO_ID, p_user: NO_ID }, key);
+      if (response.status >= 500 || response.status === 429) throw refusal("unavailable");
+      return response.ok;
+    },
 
     // Asks the sign-in server rather than reading the token, so a signed-out or deleted account stops at once.
     async userId(token) {
@@ -48,12 +58,7 @@ export function supabaseApi(env, fetcher = fetch) {
     },
 
     async rpc(name, args) {
-      const response = await fetcher(`${url}/rest/v1/rpc/${name}`, {
-        method: "POST",
-        headers: { apikey: service, ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify(args),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const response = await callRpc(name, args, service);
       if (response.ok) return response.json();
       const problem = await response.json().catch(() => ({}));
       console.error("[ai-gateway.rpc]", name, response.status, problem.code ?? "", problem.message ?? "");
@@ -73,11 +78,4 @@ export function supabaseApi(env, fetcher = fetch) {
 
     removeFile: (path) => storage("DELETE", `object/${BUCKET}`, { prefixes: [path] }),
   };
-}
-
-function sameText(a, b) {
-  const [left, right] = [new TextEncoder().encode(a), new TextEncoder().encode(b)];
-  let different = left.length ^ right.length;
-  for (let i = 0; i < right.length; i += 1) different |= (left[i] ?? 0) ^ right[i];
-  return different === 0;
 }
