@@ -604,7 +604,7 @@ export function PlanConfigurator({
                       <span className="col-span-3 px-4 pt-3 text-sm font-medium sm:col-span-1 sm:self-center sm:py-3">{preset.label}</span>
                       {USAGE_LEVELS.map((levelName, level) => {
                         const value = usageMetric(preset, plan, ownedMetrics, level);
-                        const cost = computeEstimate({ planId: plan.id, metrics: { ...metrics, [preset.id]: value } })[preset.cost];
+                        const cost = pricing.computeEstimate({ planId: plan.id, metrics: { ...metrics, [preset.id]: value } })[preset.cost];
                         const selected = usage[preset.id] === level;
                         return (
                           <button
