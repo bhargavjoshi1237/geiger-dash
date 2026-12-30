@@ -13,8 +13,8 @@ export class GatewayError extends Error {
 export const REFUSALS = {
   bad_request: [400, "That message couldn't be sent. Check it and try again."],
   signed_out: [401, "Sign in again to keep going."],
-  session_invalid: [401, "This conversation has closed. Open it again to keep going."],
-  session_expired: [401, "This conversation timed out. Open it again to keep going."],
+  session_invalid: [401, "This chat has closed. Open it again to keep going."],
+  session_expired: [401, "This chat timed out. Open it again to keep going."],
   no_credits: [402, "There aren't enough AI credits for the next step."],
   not_allowed: [403, "You no longer have access to this organization."],
   duplicate: [409, "This step was already sent."],
@@ -26,7 +26,7 @@ export const REFUSALS = {
   // Only the gateway hears this one, and answers it by summing up the chat.
   compact_first: [409, "This chat has to be summed up first."],
   nothing_to_compact: [409, "There is nothing to sum up yet."],
-  conversation_full: [409, "This conversation is full. A new one picks up from the event as it is now."],
+  conversation_full: [409, "This chat is full. A new one picks up from the event as it is now."],
   not_configured: [503, "AI isn't set up yet."],
   cannot_read_files: [503, "Reading files isn't set up yet."],
   unavailable: [503, "AI isn't available right now. Try again in a minute."],
