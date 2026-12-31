@@ -69,6 +69,13 @@ export function supabaseApi(env, fetcher = fetch) {
       throw error;
     },
 
+    async readFile(path) {
+      const encoded = path.split("/").map(encodeURIComponent).join("/");
+      const response = await fetcher(`${url}/storage/v1/object/${BUCKET}/${encoded}`, { headers: keyHeaders(service), signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!response.ok) throw new Error(`storage ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    },
+
     // A link the model's own servers can open for ten minutes.
     async fileUrl(path) {
       const encoded = path.split("/").map(encodeURIComponent).join("/");

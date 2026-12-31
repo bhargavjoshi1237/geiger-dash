@@ -1,5 +1,6 @@
 // Claude, and anything that speaks the same format. Conversations are stored in this format already.
-import Anthropic from "@anthropic-ai/sdk";
+import { Buffer } from "node:buffer";
+import Anthropic, { toFile } from "@anthropic-ai/sdk";
 
 const count = (value) => value ?? 0;
 
@@ -9,6 +10,15 @@ const usageOf = (usage) => ({
   cacheWrite: count(usage?.cache_creation_input_tokens),
   output: count(usage?.output_tokens),
 });
+
+const connect = ({ model, apiKey }) => new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+
+// A file goes to Claude by the id it was given, with its name. Never change this: every request sends the whole chat again, and chats with files stop working if they come out differently.
+const forClaude = (block) => {
+  if (block.type !== "file") return [block];
+  const source = { type: "file", file_id: block.ref };
+  return block.kind === "pdf" ? [{ type: "document", source, title: block.name }] : [{ type: "text", text: `${block.name}:` }, { type: "image", source }];
+};
 
 const SUMMARIES = "compact-2026-09-04";
 
@@ -23,7 +33,7 @@ function chatRequest({ model, instructions, tools, messages, maxTokens }) {
     model: model.model,
     max_tokens: maxTokens,
     system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
-    messages,
+    messages: messages.map(({ role, content }) => ({ role, content: content.flatMap(forClaude) })),
     ...(official ? { cache_control: { type: "ephemeral" } } : {}),
     ...(tools.length ? { tools: tools.map((tool) => ({ ...tool, ...(official ? { eager_input_streaming: true } : {}) })) } : {}),
     ...(effort ? { output_config: { effort } } : {}),
@@ -36,7 +46,7 @@ function chatRequest({ model, instructions, tools, messages, maxTokens }) {
 }
 
 export async function* streamAnthropic({ model, apiKey, signal, ...chat }) {
-  const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+  const client = connect({ model, apiKey });
   const stream = client.beta.messages.stream(chatRequest({ model, ...chat }), { signal });
 
   let usage = usageOf();
@@ -60,7 +70,7 @@ export async function* streamAnthropic({ model, apiKey, signal, ...chat }) {
 
 // The same request as the last one, asking for a summary instead of a reply, so nearly all of it comes from the cache.
 export async function compactAnthropic({ model, apiKey, signal, ...chat }) {
-  const client = new Anthropic({ apiKey, baseURL: model.base_url, maxRetries: 2, timeout: 120000 });
+  const client = connect({ model, apiKey });
   const { fallbacks: _none, betas = [], ...request } = chatRequest({ model, ...chat });
   const stream = client.beta.messages.stream({
     ...request, compaction: { type: "summarize" }, betas: [...new Set([SUMMARIES, ...betas.filter((beta) => !beta.startsWith("server-side-fallback"))])],
@@ -69,6 +79,27 @@ export async function compactAnthropic({ model, apiKey, signal, ...chat }) {
   // The cost of a summary is only in `iterations`; the usual counts stay at zero.
   const usage = (message.usage.iterations ?? [message.usage]).map(usageOf).reduce((sum, part) => Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + part[key]])));
   return { content: message.stop_reason === "compaction" ? message.content : null, stop: message.stop_reason, usage };
+}
+
+// What a file adds to a request. Free, and refused with a 400 for anything a chat couldn't take either. Only a copy inside the request can be counted.
+export async function countAnthropic({ model, apiKey, file }) {
+  const source = { type: "base64", media_type: file.type, data: Buffer.from(file.bytes).toString("base64") };
+  const { input_tokens } = await connect({ model, apiKey }).messages.countTokens({
+    model: model.model, messages: [{ role: "user", content: [{ type: file.kind === "pdf" ? "document" : "image", source }] }],
+  });
+  return input_tokens;
+}
+
+// Free too: only what a request reads of a file is charged.
+export async function uploadAnthropic({ model, apiKey, file }) {
+  const { id } = await connect({ model, apiKey }).files.upload({ file: await toFile(file.bytes, file.name, { type: file.type }) });
+  return id;
+}
+
+export async function removeAnthropic({ model, apiKey, ref }) {
+  await connect({ model, apiKey }).files.delete(ref).catch((error) => {
+    if (error?.status !== 404) throw error;
+  });
 }
 
 // One file in, plain text out. The file travels as a link, so the function never holds it in memory.

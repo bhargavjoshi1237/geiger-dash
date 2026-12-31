@@ -26,7 +26,7 @@ export async function database() {
   const [isOrgMember] = (await migration("20261223080230_org_admins_transfer_leave_delete")).match(/create or replace function public\.is_org_member[\s\S]*?\$\$;/);
   await db.exec(isOrgMember);
   const downs = [];
-  for (const name of ["20261230100000_ai_credits", "20261230150000_ai_conversations"]) {
+  for (const name of ["20261230100000_ai_credits", "20261230150000_ai_conversations", "20261231100000_ai_chat_files"]) {
     const [up, down] = (await migration(name)).split("-- @up")[1].split("-- @down");
     await db.exec(up);
     await db.exec(up);
@@ -65,10 +65,35 @@ export const paid = (planKey, days = 20, more = {}) => ({ planKey, status: "acti
 
 const sse = (events, named) => events.map((event) => `${named ? `event: ${event.type}\n` : ""}data: ${typeof event === "string" ? event : JSON.stringify(event)}\n\n`);
 
+// The provider's own file store: counts, takes and deletes files. `size` is what each one counts as, or the status it is refused with.
+function fileStore() {
+  const store = { size: { tokens: 1500 }, counted: [], held: new Map(), deleted: [] };
+  const no = (status) => Response.json({ type: "error", error: { type: "x", message: "no" } }, { status });
+  store.answer = async (request, path) => {
+    if (path === "/v1/messages/count_tokens") {
+      store.counted.push(await request.json());
+      return store.size.status ? no(store.size.status) : Response.json({ input_tokens: store.size.tokens });
+    }
+    if (request.method === "DELETE") {
+      const id = path.split("/").at(-1);
+      store.deleted.push(id);
+      return store.held.delete(id) ? Response.json({ id, type: "file_deleted" }) : no(404);
+    }
+    const file = (await request.formData()).get("file");
+    const id = `file_${store.held.size + 1}`;
+    store.held.set(id, { name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
+    return Response.json({ id, type: "file", filename: file.name, mime_type: file.type, size_bytes: file.size, created_at: new Date().toISOString(), downloadable: false, expires_at: null });
+  };
+  return store;
+}
+
 // Plays one scripted answer per request and records what it was sent.
 export function provider(script) {
   const requests = [];
+  const files = fileStore();
   const server = Deno.serve({ port: 0, onListen: () => {} }, async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/v1/files") || pathname.endsWith("/count_tokens")) return files.answer(request, pathname);
     const turn = script[Math.min(requests.length, script.length - 1)];
     requests.push({ path: new URL(request.url).pathname, key: request.headers.get("x-api-key") ?? request.headers.get("authorization"), body: await request.json() });
     if (turn.status) return new Response(JSON.stringify({ type: "error", error: { type: "x", message: turn.message ?? "no" } }), { status: turn.status, headers: { "content-type": "application/json", "retry-after-ms": "1" } });
@@ -88,7 +113,7 @@ export function provider(script) {
       },
     }), { headers: { "content-type": "text/event-stream" } });
   });
-  return { url: `http://localhost:${server.addr.port}`, requests, close: () => server.shutdown() };
+  return { url: `http://localhost:${server.addr.port}`, requests, files, close: () => server.shutdown() };
 }
 
 export function claudeTurn({ text = "", tool, usage = { input_tokens: 1000, output_tokens: 1 }, output = 200, stop, pause, cut }) {

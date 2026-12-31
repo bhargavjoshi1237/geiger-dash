@@ -1,14 +1,18 @@
 import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { createGateway } from "../ai-gateway/gateway.js";
 import { refusal } from "../ai-gateway/http.js";
-import { compactAnthropic, readAnthropic, streamAnthropic } from "../ai-gateway/providers/anthropic.js";
-import { compactOpenAI, readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
+import { compactAnthropic, countAnthropic, readAnthropic, removeAnthropic, streamAnthropic, uploadAnthropic } from "../ai-gateway/providers/anthropic.js";
+import { compactOpenAI, countOpenAI, readOpenAI, streamOpenAI } from "../ai-gateway/providers/openai.js";
 import { supabaseApi } from "../ai-gateway/supabase_api.js";
 import { chatTurn, claudeTurn, database, inDays, ORG, OUTSIDER, OWNER, paid, planClock, PROJECT, provider, summaryTurn } from "./world.js";
 
 const KEYS = { AI_KEY_ANTHROPIC: "key-a", AI_KEY_DEEPSEEK: "key-d", OTHER_SECRET: "never" };
 const env = { get: (name) => KEYS[name], names: () => Object.keys(KEYS) };
 const TOOLS = [{ name: "read_event", description: "Reads the event.", input_schema: { type: "object", properties: {} } }];
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+const PDF = new TextEncoder().encode("%PDF-1.7 and the rest");
 
 const sha = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -20,6 +24,7 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
   const waiting = [];
   const removed = [];
   const signed = [];
+  const bucket = new Map();
   const handle = createGateway({
     env, stepSeconds, graceSeconds,
     api: {
@@ -31,9 +36,16 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
       },
       rpc: rpc ? (name, args) => rpc(name, args, world.rpc) : world.rpc,
       fileUrl: async (path) => { signed.push(path); return `https://files.test/${path}`; },
-      removeFile: async (path) => { removed.push(path); },
+      readFile: async (path) => {
+        if (!bucket.has(path)) throw new Error("storage 404");
+        return bucket.get(path);
+      },
+      removeFile: async (path) => { removed.push(path); bucket.delete(path); },
     },
-    providers: { anthropic: { stream: streamAnthropic, compact: compactAnthropic, read: readAnthropic }, openai: { stream: streamOpenAI, compact: compactOpenAI, read: readOpenAI } },
+    providers: {
+      anthropic: { stream: streamAnthropic, compact: compactAnthropic, count: countAnthropic, upload: uploadAnthropic, remove: removeAnthropic, read: readAnthropic },
+      openai: { stream: streamOpenAI, compact: compactOpenAI, count: countOpenAI, read: readOpenAI },
+    },
     keepAlive: (promise) => waiting.push(promise),
   });
   const open = async (token = "session", more = {}) => world.rpc("ai_open_session", { p: {
@@ -49,10 +61,15 @@ async function setup({ script = [claudeTurn({ text: "Hello there." })], plan = p
     const events = (await response.text()).split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
     return { status: 200, events, last: events.at(-1), text: events.filter((e) => e.type === "text").map((e) => e.text).join("") };
   };
+  // Puts a file where the browser would, then hands it over.
+  const attach = async (path, { bytes = PNG, type = "image/png", name = "poster.png" } = {}, options) => {
+    bucket.set(path, bytes);
+    return (await post({ kind: "attach", file: { path, type, name } }, options)).json();
+  };
   const messages = async () => (await world.db.query("select role, content from ai.messages order by position")).rows;
   const steps = async () => (await world.db.query("select * from ai.steps order by created_at")).rows;
   const reserved = async () => Number((await world.row("select coalesce(sum(reserved), 0) as r from ai.steps where status = 'running'")).r);
-  return { ...world, fake, handle, open, post, step, messages, steps, reserved, removed, signed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
+  return { ...world, fake, handle, open, post, step, attach, bucket, messages, steps, reserved, removed, signed, settled: () => Promise.all(waiting), close: async () => { await fake.close(); await world.db.close(); } };
 }
 
 const options = { sanitizeOps: false, sanitizeResources: false };
@@ -502,6 +519,156 @@ test("a chat is never charged more than it reserved", async () => {
   await t.close();
 });
 
+const pictureOf = (id) => ({ type: "image", source: { type: "file", file_id: id } });
+const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+
+test("a picture and a PDF go to the chat's own model as they are, the same way every time, and the page never learns their ids", async () => {
+  const t = await setup({ model: "claude-sonnet" });
+  const { sessionId } = await t.open();
+  const [poster, menu] = [`${sessionId}/a.png`, `${sessionId}/b.pdf`];
+  assertEquals(await t.attach(poster), { ok: true });
+  assertEquals(await t.attach(menu, { bytes: PDF, type: "application/pdf", name: "Menu <1>\n.pdf" }), { ok: true });
+  // Handing the same one over again does nothing.
+  assertEquals(await t.attach(poster), { ok: true });
+  assertEquals([[...t.fake.files.held.values()].map((file) => [file.name, file.type, file.bytes.length]), t.removed], [[["a.png", "image/png", PNG.length], ["b.pdf", "application/pdf", PDF.length]], [poster, menu]]);
+  assertEquals(t.fake.files.counted.map(({ model, messages }) => [model, messages[0].content[0].type, messages[0].content[0].source.type]), [["claude-sonnet-5-6", "image", "base64"], ["claude-sonnet-5-6", "document", "base64"]]);
+  assertEquals([(await t.steps()).length, t.fake.requests.length], [0, 0]);
+
+  const reply = await t.step({ kind: "message", text: "Use these", files: [poster, menu] });
+  assertEquals([reply.text, reply.last.stop], ["Hello there.", "end_turn"]);
+  const said = { role: "user", content: [
+    { type: "text", text: "poster.png:" }, pictureOf("file_1"), { type: "document", source: { type: "file", file_id: "file_2" }, title: "Menu  1  .pdf" }, { type: "text", text: "Use these" },
+  ] };
+  assertEquals([t.fake.requests[0].body.model, t.fake.requests[0].body.messages], ["claude-sonnet-5-6", [said]]);
+  // Only the words before a file count at three bytes a token; the files count as what the provider said.
+  const [row] = await t.steps();
+  assert(Number(row.reserved) > 3000 * 2.5 / 1e6 * 200);
+
+  await t.step({ kind: "message", text: "Thanks" });
+  assertEquals(t.fake.requests[1].body.messages[0], said);
+  const { messages } = await t.open("again", { session_id: sessionId });
+  assertEquals(messages[0].content, [{ type: "file", path: poster, name: "poster.png", kind: "image" }, { type: "file", path: menu, name: "Menu  1  .pdf", kind: "pdf" }, { type: "text", text: "Use these" }]);
+  await t.close();
+});
+
+test("a file is checked before it can get into a chat", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  const path = `${sessionId}/a.png`;
+  const refused = async (file, options) => (await t.attach(path, file, options)).error;
+  assertEquals(await refused({ bytes: new TextEncoder().encode("just words, no picture") }), "bad_file");
+  assertEquals(await refused({ bytes: PDF }), "bad_file");
+  assertEquals(await refused({ type: "text/html" }), "bad_request");
+  assertEquals(t.fake.files.counted.length, 0);
+  t.fake.files.size = { status: 400 };
+  assertEquals(await refused(), "bad_file");
+  t.fake.files.size = { tokens: 57001 };
+  assertEquals(await refused({ bytes: PDF, type: "application/pdf" }), "file_too_long");
+  t.fake.files.size = { tokens: 1500 };
+  // A picture saved under the wrong ending is sent as what it is.
+  assertEquals(await refused({ bytes: JPEG }), undefined);
+  assertEquals([t.fake.files.counted.at(-1).messages[0].content[0].source.media_type, t.fake.files.held.get("file_1").type], ["image/jpeg", "image/jpeg"]);
+  assertEquals([t.fake.files.held.size, t.bucket.size], [1, 0]);
+
+  // Someone else's file, or one that was never handed over, can't be sent.
+  assertEquals((await t.attach("someone-else/a.png")).error, "bad_request");
+  assertEquals((await t.attach(`${sessionId}/b.png`, {}, { user: "outsider" })).error, "session_invalid");
+  await t.db.query("insert into ai.files (path, user_id, model_id, name, kind, tokens, ref) values ('other/x.png', $1, 'claude-haiku', 'x', 'image', 10, 'file_9')", [OUTSIDER]);
+  assertEquals((await t.attach("other/x.png")).error, "bad_request");
+  for (const file of ["other/x.png", `${sessionId}/never.png`]) assertEquals((await t.step({ kind: "message", text: "Hi", files: [file] })).error, "file_gone");
+  assertEquals((await t.step({ kind: "message", text: "Hi", files: Array(6).fill(path) })).error, "bad_request");
+  assertEquals([(await t.messages()).length, await t.reserved()], [0, 0]);
+  await t.close();
+});
+
+test("only a plain file name in the session's own folder can be handed over", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  for (const path of ["", "/", "/..", "/../x.png", "/%2e%2e/x.png", "/a/b.png", "/.hidden", "/a..png", "/a b.png", "/a.png?x=1", "/a.png\n", "/a\\b.png", "x/a.png"]) {
+    assertEquals((await t.attach(`${sessionId}${path}`)).error, "bad_request", JSON.stringify(path));
+  }
+  assertEquals([t.fake.files.counted.length, t.removed.length], [0, 0]);
+  await t.close();
+});
+
+test("adding files needs credits and a model that can see them, and can't pile up", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  await t.db.query("insert into ai.files (path, user_id, model_id, name, kind, tokens, ref) select 'w/' || n, $1, 'claude-haiku', 'x', 'image', 10, 'f' || n from generate_series(1, 20) n", [OWNER]);
+  assertEquals((await t.attach(`${sessionId}/a.png`)).error, "too_many_files");
+  await t.db.exec("delete from ai.files; update ai.models set reads = '{image}'");
+  assertEquals((await t.attach(`${sessionId}/a.pdf`, { bytes: PDF, type: "application/pdf" })).error, "cannot_read_files");
+  await t.db.query("select ai.take_credits($1, 250)", [ORG]);
+  assertEquals((await t.attach(`${sessionId}/a.png`)).error, "no_credits");
+  await t.close();
+});
+
+test("a provider without a file store gets a link to each picture, made anew for every request", async () => {
+  const t = await setup({ model: "deepseek-flash", script: [chatTurn({ text: "A gala." })] });
+  const { sessionId } = await t.open();
+  const path = `${sessionId}/a.png`;
+  assertEquals(await t.attach(path), { ok: true });
+  assertEquals([t.removed, t.fake.files.held.size], [[], 0]);
+  await t.step({ kind: "message", text: "What is this?", files: [path] });
+  assertEquals(t.fake.requests[0].body.messages[1], { role: "user", content: [{ type: "text", text: "poster.png:" }, { type: "image_url", image_url: { url: `https://files.test/${path}` } }, { type: "text", text: "What is this?" }] });
+  await t.step({ kind: "message", text: "Thanks" });
+  assertEquals(t.signed, [path, path]);
+  await t.close();
+});
+
+test("files that don't fit are refused, and a chat with many is summed up before the next one", async () => {
+  const t = await setup({ script: [claudeTurn({ text: "Ok." }), summaryTurn(), claudeTurn({ text: "Ok." })] });
+  const { sessionId } = await t.open();
+  const add = async (n) => (await t.attach(`${sessionId}/${n}.png`), `${sessionId}/${n}.png`);
+  t.fake.files.size = { tokens: 50000 };
+  const long = [await add("x"), await add("y")];
+  assertEquals((await t.step({ kind: "message", text: "Hi", files: long })).error, "files_too_long");
+  t.fake.files.size = { tokens: 10 };
+  const small = [];
+  for (let n = 1; n <= 5; n += 1) small.push(await add(n));
+  const content = small.map((path) => ({ type: "file", path, name: "x", kind: "image", tokens: 10, ref: "file_1" }));
+  for (let n = 0; n < 4; n += 1) {
+    await t.db.query("insert into ai.messages (session_id, position, role, content) values ($1, $2, 'user', $3), ($1, $2 + 1, 'assistant', '[{\"type\": \"text\", \"text\": \"Ok.\"}]')", [sessionId, n * 2 + 1, JSON.stringify([...content, { type: "text", text: "Look" }])]);
+  }
+  // Words alone still go; one more picture needs a summary first.
+  assertEquals((await t.step({ kind: "message", text: "Go on" })).events[0].type, "start");
+  const reply = await t.step({ kind: "message", text: "And this", files: [small[0]] });
+  assertEquals(reply.events.slice(0, 3).map((event) => event.type), ["compacting", "compacted", "start"]);
+  const sent = t.fake.requests.at(-1).body.messages.flatMap((message) => message.content);
+  assertEquals(sent.filter((block) => block.type === "image").length, 1);
+  await t.close();
+});
+
+test("a file is deleted once no chat holds it, a day after it came in, and never while a copy still does", async () => {
+  const t = await setup();
+  const { sessionId } = await t.open();
+  const paths = [`${sessionId}/a.png`, `${sessionId}/unsent.png`];
+  for (const path of paths) await t.attach(path);
+  await t.step({ kind: "message", text: "Look", files: [paths[0]] });
+  await t.settled();
+  assertEquals(t.fake.files.deleted, []);
+  const age = () => t.db.query("update ai.files set created_at = $1", [daysAgo(2)]);
+  await age();
+  const copy = await t.rpc("ai_manage_session", { p: { ...mine, session_id: sessionId, action: "copy" } });
+  await t.rpc("ai_manage_session", { p: { ...mine, session_id: sessionId, action: "delete" } });
+  await t.open("copy", { session_id: copy.sessionId });
+  await t.step({ kind: "message", text: "And now?", files: [paths[0]] }, { session: "copy" });
+  await t.settled();
+  assertEquals(t.fake.files.deleted, ["file_2"]);
+  assertEquals(t.fake.requests.at(-1).body.messages.flatMap((message) => message.content).filter((block) => block.type === "image"), [pictureOf("file_1"), pictureOf("file_1")]);
+
+  await t.rpc("ai_manage_session", { p: { ...mine, session_id: copy.sessionId, action: "delete" } });
+  // What was marked for deletion can't be sent any more, even before it is gone.
+  await t.db.exec("update ai.files set spent_at = now()");
+  await t.open("three");
+  assertEquals((await t.step({ kind: "message", text: "Again", files: [paths[0]] }, { session: "three" })).error, "file_gone");
+  await t.db.query("update ai.files set spent_at = $1", [daysAgo(1)]);
+  await t.step({ kind: "message", text: "Hi" }, { session: "three" });
+  await t.settled();
+  assertEquals([t.fake.files.deleted, (await t.row("select count(*)::int as n from ai.files")).n], [["file_2", "file_1"], 0]);
+  await t.close();
+});
+
 test("only a plain file name in the session's own folder is ever signed or removed", async () => {
   const t = await setup({ script: [claudeTurn({ text: "Doors 7pm" })] });
   const { sessionId } = await t.open();
@@ -883,7 +1050,7 @@ test("a step nobody finished stops lowering the balance by itself", async () => 
 test("browser roles can only read their own balance", async () => {
   const t = await setup();
   const can = async (role, name) => (await t.row(`select has_function_privilege('${role}', '${name}', 'execute') as ok`)).ok;
-  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_list_sessions(jsonb)", "public.ai_manage_session(jsonb)", "ai.thread(uuid,integer)", "public.ai_add_topup(uuid,numeric,text,uuid)", "public.ai_return_topup(text,numeric)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
+  for (const name of ["public.ai_open_session(jsonb)", "public.ai_session_owner(uuid,uuid)", "public.ai_begin_step(jsonb)", "public.ai_finish_step(jsonb)", "public.ai_list_sessions(jsonb)", "public.ai_manage_session(jsonb)", "public.ai_attach_file(jsonb)", "public.ai_spent_files(jsonb)", "ai.thread(uuid,integer)", "public.ai_add_topup(uuid,numeric,text,uuid)", "public.ai_return_topup(text,numeric)", "ai.credit_state(uuid)", "ai.take_credits(uuid,numeric)"]) {
     assertEquals([await can("anon", name), await can("authenticated", name)], [false, false], name);
     if (name.startsWith("public.")) assertEquals(await can("service_role", name), true, name);
   }

@@ -4,7 +4,7 @@ The one place that calls an AI provider for the whole suite. It checks who is as
 
 ## Set up
 
-1. Add the tables: `npm run db:push` (migrations `20261230100000_ai_credits` and `20261230150000_ai_conversations`).
+1. Add the tables: `npm run db:push` (migrations `20261230100000_ai_credits`, `20261230150000_ai_conversations` and `20261231100000_ai_chat_files`).
 2. Add at least one key: `supabase secrets set AI_KEY_ANTHROPIC=...` or `AI_KEY_DEEPSEEK=...`. A model is offered as soon as its key is there.
 3. Deploy: `supabase link` once, then `npm run functions:deploy`.
 
@@ -16,7 +16,7 @@ Prices, models and limits are rows in `ai.models`. A new key's name must start w
 
 An app server opens a session with `ai_open_session`, after checking the person may edit the thing they are working on. It saves the instructions and tools; the browser never sends them.
 
-A file to read goes in the `ai-material` bucket under `<session id>/<file>`, where the name holds only letters, digits, `.`, `_` and `-`. Before an app server hands out that upload link, it asks `ai_session_owner` whether the session is this person's.
+A picture or PDF goes in the `ai-material` bucket under `<session id>/<file>`, where the name holds only letters, digits, `.`, `_` and `-`. Before an app server hands out that upload link, it asks `ai_session_owner` whether the session is this person's.
 
 The browser then sends one step at a time:
 
@@ -25,14 +25,15 @@ POST /functions/v1/ai-gateway
 Authorization: Bearer <the person's sign-in token>
 x-ai-session: <the session token>
 
-{ "request_id": "<uuid>", "kind": "message", "text": "...", "title": "<name for a new chat>" }
+{ "request_id": "<uuid>", "kind": "attach", "file": { "path": "<session id>/<file>", "type": "image/png", "name": "poster.png" } }
+{ "request_id": "<uuid>", "kind": "message", "text": "...", "files": ["<session id>/<file>"], "title": "<name for a new chat>" }
 { "request_id": "<uuid>", "kind": "results", "results": [{ "id": "...", "content": "...", "is_error": false }], "confirm": false }
 { "request_id": "<uuid>", "kind": "continue" }
 { "request_id": "<uuid>", "kind": "compact" }
 { "request_id": "<uuid>", "kind": "read", "file": { "path": "<session id>/<file>", "type": "application/pdf" } }
 ```
 
-The answer is an event stream of `start`, `thinking`, `text`, `tool_start`, `read`, then `done` or `error`. Text is sent on as the provider writes it. `done` carries the tool calls to run, what the step cost, the balance, where the reply is saved (`position`) and how full the chat is (`context`). Run tools only when `stop` is `tool_use`.
+`attach` answers with `{ "ok": true }` or an error, and costs nothing. Everything else answers with an event stream of `start`, `thinking`, `text`, `tool_start`, `read`, then `done` or `error`. Text is sent on as the provider writes it. `done` carries the tool calls to run, what the step cost, the balance, where the reply is saved (`position`) and how full the chat is (`context`). Run tools only when `stop` is `tool_use`.
 
 After an `error` that follows `start`, nothing was charged and the message is already saved, so send `continue`. After an `error` without a `start`, the message was not saved, so send the same step again.
 
@@ -49,6 +50,18 @@ A person can have many chats about one thing. `ai_open_session` opens the one na
 No Claude request goes over `ai.models.max_prompt_tokens`, which is 95,000: past 100,000 the small model costs five times as much. When the next step wouldn't fit, the stream starts with `compacting`, then `compacted` with the cost, and the step follows in the same stream. `kind: "compact"` does it on request.
 
 The summary covers exactly the messages of the last answered request, so that request is still in the provider's cache and the reply after it keeps its reasoning. The messages stay saved; only what is sent gets shorter.
+
+## Files
+
+Pictures and PDFs go to the chat's own model as they are; nothing is turned into text first.
+
+`attach` checks what the file really is, has the provider count it (free), gives it to the provider once and deletes our copy. The provider's id stays on the server and is saved with the message, so every later request sends the same thing and the cache and the model's reasoning stay valid. A provider without a file store gets a ten-minute link instead, and our copy stays.
+
+A file costs the tokens the model reads: for Claude, a picture is its width times its height in 28-pixel squares, 4,784 at most, and a PDF page is up to about 4,500. Making a picture smaller before the upload saves credits; making the file lighter doesn't. One file may fill six tenths of a request, a message takes 5 files, and a chat is summed up before a request would carry more than 20.
+
+A file that no chat holds is deleted at the provider a day after it came in, the next time anyone sends a message. When a key is replaced, take the new one from the same workspace, or chats that hold files stop working.
+
+`kind: "read"` is the old way, which wrote a file out as text. It stays only until no live app sends it.
 
 ## Caching
 

@@ -33,7 +33,8 @@ export function toChatMessages(instructions, messages) {
       if (block.type === "tool_result") chat.push({ role: "tool", tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content });
     }
     const text = content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
-    if (text) chat.push({ role: "user", content: text });
+    const pictures = content.filter((block) => block.type === "file").flatMap((block) => [{ type: "text", text: `${block.name}:` }, { type: "image_url", image_url: { url: block.url } }]);
+    if (text) chat.push({ role: "user", content: pictures.length ? [...pictures, { type: "text", text }] : text });
   }
   return chat;
 }
@@ -135,6 +136,9 @@ export async function compactOpenAI({ model, apiKey, instructions, tools, messag
   const text = end.content.filter((block) => block.type === "text").map((block) => block.text).join("").trim();
   return { content: end.stop === "end_turn" && text ? [{ type: "compaction", content: text }] : null, stop: end.stop, usage: end.usage };
 }
+
+// These providers take a picture as a link and count it only when it is used, so this is a ceiling.
+export const countOpenAI = () => Promise.resolve(6000);
 
 // Broken JSON is kept as it came, so the tool can answer with an error the model understands.
 function parseInput(value) {

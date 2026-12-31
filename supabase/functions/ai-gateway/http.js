@@ -28,7 +28,12 @@ export const REFUSALS = {
   nothing_to_compact: [409, "There is nothing to sum up yet."],
   conversation_full: [409, "This chat is full. A new one picks up from the event as it is now."],
   not_configured: [503, "AI isn't set up yet."],
-  cannot_read_files: [503, "Reading files isn't set up yet."],
+  cannot_read_files: [409, "This model can't look at that kind of file. Pick another model or leave the file out."],
+  bad_file: [422, "That file can't be opened. It may be damaged or locked with a password, so try another copy."],
+  file_too_long: [413, "That file is too long for one chat. Attach only the pages that matter."],
+  files_too_long: [413, "Those files are too long to send together. Send fewer at a time, or only the pages that matter."],
+  file_gone: [410, "One of the files isn't there any more. Attach it again."],
+  too_many_files: [429, "There are too many files waiting to be sent. Send some of them first."],
   unavailable: [503, "AI isn't available right now. Try again in a minute."],
 };
 

@@ -4,11 +4,13 @@ import { CORS, errorBody, GatewayError, json, refusal } from "./http.js";
 
 const KEEP_ALIVE_MS = 15000;
 const MAX_BODY_BYTES = 1_000_000;
-const KINDS = new Set(["message", "results", "continue", "read", "compact"]);
+const KINDS = new Set(["message", "results", "continue", "attach", "read", "compact"]);
 const FILE_KINDS = { "application/pdf": "pdf", "image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "image" };
 // A ceiling for what a file adds to the prompt; only what was used is charged.
 const FILE_TOKENS = { image: 6000, pdf: 60000 };
 const FILE_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+// What each kind of file starts with. A picture saved under the wrong ending is common, and providers refuse it.
+const FILE_STARTS = [["application/pdf", /^%PDF/], ["image/png", /^\x89PNG/], ["image/jpeg", /^\xff\xd8\xff/], ["image/gif", /^GIF8/], ["image/webp", /^RIFF[^]{4}WEBP/]];
 const RETRY_WAITS_MS = [250, 1000];
 // What Postgres can't keep in JSON: NUL characters and halves of a surrogate pair.
 const UNSTORABLE = /[\0\p{Surrogate}]/gu;
@@ -71,30 +73,97 @@ function isOwnFile(sessionId, path) {
   return folder === sessionId && !rest.length && FILE_NAME.test(name ?? "") && !name.includes("..");
 }
 
+const typeOf = (bytes) => FILE_STARTS.find(([, start]) => start.test(String.fromCharCode(...bytes.subarray(0, 12))))?.[0];
+
+const nameOf = (value) => storable(String(value ?? "")).replace(/[\p{Cc}<>]/gu, " ").trim().slice(0, 200) || "File";
+
 // What the page learns about a settled step: its cost, the balance, where the reply is saved and how full the chat is.
 const told = ({ charged, credits, position, context }) => ({ charged, credits, position, context });
 
 export function createGateway({ api, env, providers, stepSeconds = 140, graceSeconds = 3, keepAlive = (promise) => promise }) {
   const keyNames = () => env.names().filter((name) => name.startsWith("AI_KEY_") && env.get(name));
 
-  async function begin(request, body) {
+  async function who(request) {
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     const session = request.headers.get("x-ai-session") ?? "";
     if (!session) throw refusal("session_invalid");
-    const userId = await api.userId(token);
+    return { user_id: await api.userId(token), token_hash: await hash(session), keys: keyNames() };
+  }
+
+  async function ask(name, p) {
+    const { error, ...answer } = (await api.rpc(name, { p })) ?? {};
+    if (error) throw refusal(error, answer);
+    return answer;
+  }
+
+  async function begin(request, body) {
+    const person = await who(request);
     const fileKind = body.kind === "read" ? FILE_KINDS[body.file?.type] : null;
     if (body.kind === "read" && (!fileKind || typeof body.file.path !== "string")) throw refusal("bad_request");
-    const step = await api.rpc("ai_begin_step", { p: {
-      can_compact: true, title: typeof body.title === "string" ? storable(body.title).slice(0, 200) : "",
-      token_hash: await hash(session), user_id: userId, request_id: body.request_id, kind: body.kind, keys: keyNames(),
+    return ask("ai_begin_step", {
+      ...person, can_compact: true, title: typeof body.title === "string" ? storable(body.title).slice(0, 200) : "", request_id: body.request_id, kind: body.kind,
       text: typeof body.text === "string" ? storable(body.text) : "", results: Array.isArray(body.results) ? storable(body.results) : [], confirm: body.confirm === true,
+      files: Array.isArray(body.files) ? body.files.filter((path) => typeof path === "string") : [],
       ...(fileKind ? { file_kind: fileKind, prompt_tokens: FILE_TOKENS[fileKind] } : {}),
-    } });
-    if (step?.error) {
-      const { error, ...details } = step;
-      throw refusal(error, details);
+    });
+  }
+
+  // Gives a file to the model's provider, once. The message after it names the file by its path, and the page never learns the provider's id.
+  async function attach(request, { file }) {
+    const kind = FILE_KINDS[file?.type];
+    if (!kind || typeof file.path !== "string") throw refusal("bad_request");
+    const p = { ...(await who(request)), path: file.path, file_kind: kind };
+    const place = await ask("ai_attach_file", p);
+    if (place.kept) return;
+    if (!isOwnFile(place.sessionId, file.path)) throw refusal("bad_request");
+    const { model } = place;
+    const provider = providers[model.provider];
+    const access = { model, apiKey: env.get(model.key_name) };
+    let ref = null;
+    let done = false;
+    try {
+      const bytes = await api.readFile(file.path);
+      const type = typeOf(bytes);
+      if (FILE_KINDS[type] !== kind) throw refusal("bad_file");
+      // Counting is free, and a file that can't be counted would have broken the chat it went into.
+      const tokens = await provider.count({ ...access, file: { bytes, type, kind } }).catch((error) => {
+        throw error?.status === 400 || error?.status === 413 ? refusal("bad_file") : error;
+      });
+      if (tokens > place.room) throw refusal("file_too_long");
+      ref = (await provider.upload?.({ ...access, file: { bytes, type, name: file.path.split("/")[1] } })) ?? null;
+      const kept = await ask("ai_attach_file", { ...p, keep: { name: nameOf(file.name), tokens, ref } });
+      done = kept.ref === ref;
+    } catch (error) {
+      if (!(error instanceof GatewayError)) log("attach", { model }, access.apiKey, error);
+      throw explain(error);
+    } finally {
+      if (ref && !done) await provider.remove({ ...access, ref }).catch(() => {});
+      // Once the provider has it, ours isn't needed any more.
+      if (ref || !done) await api.removeFile(file.path).catch((error) => console.error("[ai-gateway.removeFile]", error?.message));
     }
-    return step;
+  }
+
+  // Deletes files no chat holds any more. One that can't be deleted now comes up again later.
+  async function tidy() {
+    try {
+      const gone = [];
+      for (const { path, ref, model } of await api.rpc("ai_spent_files", { p: {} })) {
+        const apiKey = env.get(model.key_name);
+        const removed = ref ? providers[model.provider].remove({ model, apiKey, ref }) : api.removeFile(path);
+        await removed.then(() => gone.push(path), (error) => log("tidy", { model }, apiKey, error));
+      }
+      if (gone.length) await api.rpc("ai_spent_files", { p: { gone } });
+    } catch (error) {
+      console.error("[ai-gateway.tidy]", error?.message);
+    }
+  }
+
+  // A file the provider doesn't hold goes along as a link that works for ten minutes.
+  async function withLinks(messages) {
+    for (const block of messages.flatMap(({ content }) => content)) {
+      if (block.type === "file" && !block.ref) block.url = await api.fileUrl(block.path);
+    }
+    return messages;
   }
 
   // Trying again is safe: the database settles a step once.
@@ -128,7 +197,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     try {
       const reply = providers[step.model.provider].stream({
         model: step.model, apiKey: env.get(step.model.key_name), instructions: step.instructions,
-        tools: step.tools, messages: step.messages, maxTokens: step.maxTokens, signal,
+        tools: step.tools, messages: await withLinks(step.messages), maxTokens: step.maxTokens, signal,
       });
       for await (const event of reply) {
         if (event.type === "usage") tokens = event.usage;
@@ -179,7 +248,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
     try {
       answer = await providers[step.model.provider].compact({
         model: step.model, apiKey: env.get(step.model.key_name), instructions: step.instructions,
-        tools: step.tools, messages: step.messages, maxTokens: step.maxTokens, signal,
+        tools: step.tools, messages: await withLinks(step.messages), maxTokens: step.maxTokens, signal,
       });
     } catch (error) {
       if (!signal.aborted) log("compact", step, env.get(step.model.key_name), error);
@@ -271,6 +340,7 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
         clearInterval(alive);
         if (open) controller.close();
         open = false;
+        if (body.kind === "message") await tidy();
       }
     }
 
@@ -296,6 +366,10 @@ export function createGateway({ api, env, providers, stepSeconds = 140, graceSec
       if (request.method === "GET") return json({ ok: true, ...((await api.isService(request.headers.get("apikey"))) ? { keys: keyNames() } : {}) });
       if (request.method !== "POST") throw refusal("bad_request");
       const body = await readBody(request);
+      if (body.kind === "attach") {
+        await attach(request, body);
+        return json({ ok: true });
+      }
       const step = await begin(request, body).catch((error) => {
         if (error.code === "compact_first") return null;
         throw error;
